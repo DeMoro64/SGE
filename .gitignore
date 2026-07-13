@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+*.pyo
+
+.vscode/
+.idea/
+
+exportacoes/
+backups/
+
+*.log
+
+banco/*.db
