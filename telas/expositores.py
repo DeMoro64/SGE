@@ -8,8 +8,10 @@ DB = "sge.db"
 
 class ExpositoresFrame(ttk.Frame):
 
-    def __init__(self, master):
+    def __init__(self, master, app=None):
         super().__init__(master)
+
+        self.app = app
 
         self.pack(fill="both", expand=True)
 
@@ -40,13 +42,35 @@ class ExpositoresFrame(ttk.Frame):
         entry.pack(side="left", padx=5)
         entry.bind("<KeyRelease>", lambda e: self.carregar_lista())
 
+        ttk.Label(topo, text="Status:").pack(side="left", padx=(15,5))
+
+        self.filtro = tk.StringVar(value="TODOS")
+
+        cmb = ttk.Combobox(
+            topo,
+            textvariable=self.filtro,
+            values=("TODOS","PENDENTE","APROVADO","REPROVADO"),
+            state="readonly",
+            width=15
+        )
+
+        cmb.pack(side="left")
+
+        cmb.bind(
+            "<<ComboboxSelected>>",
+            lambda e: self.carregar_lista()
+        )
+
         colunas = (
+
+            "Status",
             "Nome",
             "Cidade",
             "Fabricante",
             "Modelo",
             "Ano",
-            "Status"
+            "Placa"
+
         )
 
         self.tree = ttk.Treeview(
@@ -58,13 +82,28 @@ class ExpositoresFrame(ttk.Frame):
         for coluna in colunas:
             self.tree.heading(coluna, text=coluna)
 
-        self.tree.column("Nome", width=260)
-        self.tree.column("Cidade", width=140)
+        self.tree.column("Status", width=90, anchor="center")
+        self.tree.column("Nome", width=240)
+        self.tree.column("Cidade", width=120)
         self.tree.column("Fabricante", width=120)
-        self.tree.column("Modelo", width=140)
-        self.tree.column("Ano", width=70, anchor="center")
-        self.tree.column("Status", width=100, anchor="center")
+        self.tree.column("Modelo", width=150)
+        self.tree.column("Ano", width=60, anchor="center")
+        self.tree.column("Placa", width=90, anchor="center")
+        self.tree.tag_configure(
+            "PENDENTE",
+            background="#FFF8DC"
+        )
 
+        self.tree.tag_configure(
+            "APROVADO",
+            background="#E8F5E9"
+        )
+
+        self.tree.tag_configure(
+            "REPROVADO",
+            background="#FFEBEE"
+        )
+    
         self.tree.pack(fill="both", expand=True, padx=10, pady=(0, 10))
 
         self.tree.bind("<Double-1>", self.abrir_ficha)
@@ -78,56 +117,99 @@ class ExpositoresFrame(ttk.Frame):
 
         texto = self.pesquisa.get().strip()
 
+        filtro = self.filtro.get()
+
         con = self.conectar()
         cur = con.cursor()
 
+        sql = """
+
+        SELECT
+            id,
+            status,
+            nome,
+            cidade,
+            fabricante,
+            modelo,
+            ano,
+            placa
+
+        FROM expositores
+
+        WHERE 1=1
+
+        """
+
+        parametros = []
+
+        if filtro != "TODOS":
+
+            sql += " AND status=? "
+
+            parametros.append(filtro)
+
         if texto:
 
-            cur.execute("""
-                SELECT
-                    id,
-                    nome,
-                    cidade,
-                    fabricante,
-                    modelo,
-                    ano,
-                    status
-                FROM expositores
-                WHERE
-                    nome LIKE ?
-                    OR placa LIKE ?
-                    OR submission_id LIKE ?
-                ORDER BY nome
-            """, (
-                f"%{texto}%",
-                f"%{texto}%",
-                f"%{texto}%"
-            ))
+            sql += """
 
-        else:
+            AND (
 
-            cur.execute("""
-                SELECT
-                    id,
-                    nome,
-                    cidade,
-                    fabricante,
-                    modelo,
-                    ano,
-                    status
-                FROM expositores
-                ORDER BY nome
-            """)
+                nome LIKE ?
 
-        for registro in cur.fetchall():
+                OR placa LIKE ?
 
-            self.tree.insert(
-                "",
-                "end",
-                iid=registro[0],
-                values=registro[1:]
+                OR submission_id LIKE ?
+
+                OR fabricante LIKE ?
+
+                OR modelo LIKE ?
+
             )
 
+            """
+
+            pesquisa = f"%{texto}%"
+
+            parametros.extend([
+                pesquisa,
+                pesquisa,
+                pesquisa,
+                pesquisa,
+                pesquisa
+            ])
+
+        sql += " ORDER BY nome"
+
+        cur.execute(sql, parametros)
+
+        registros = cur.fetchall()
+
+        for registro in registros:
+
+            self.tree.insert(
+
+                "",
+
+                "end",
+
+                iid=registro[0],
+
+                values=(
+
+                    registro[1],   # Status
+                    registro[2],   # Nome
+                    registro[3],   # Cidade
+                    registro[4],   # Fabricante
+                    registro[5],   # Modelo
+                    registro[6],   # Ano
+                    registro[7]    # Placa
+
+                ),
+
+                tags=(registro[1],)
+
+            )
+        
         con.close()
 
     # ------------------------------------------------------------------
@@ -259,6 +341,9 @@ class ExpositoresFrame(ttk.Frame):
         con.close()
 
         self.carregar_lista()
+
+        if self.app:
+            self.app.atualizar_status()
 
         messagebox.showinfo(
             "SGE",

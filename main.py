@@ -11,9 +11,9 @@ from database import (
 )
 
 from importador import importar_csv
-from expositores import ExpositoresFrame
-from credenciamento import CredenciamentoFrame
-from relatorios import RelatoriosFrame
+from telas.expositores import ExpositoresFrame
+from telas.credenciamento import CredenciamentoFrame
+from telas.relatorios import RelatoriosFrame
 
 
 criar_banco()
@@ -122,28 +122,96 @@ class SGE(tk.Tk):
         self.limpar_area()
 
         frame = tk.Frame(self.area, bg="#F4F4F4")
-        frame.pack(fill="both", expand=True)
+        frame.pack(fill="both", expand=True, padx=20, pady=20)
 
         tk.Label(
             frame,
             text="DASHBOARD",
             bg="#F4F4F4",
             font=("Segoe UI", 26, "bold")
-        ).pack(pady=30)
+        ).pack(pady=(0, 20))
+
+        cards = tk.Frame(frame, bg="#F4F4F4")
+        cards.pack(fill="x")
+
+        dados = [
+            ("Inscritos", contar_expositores(), "#1976D2"),
+            ("Pendentes", contar_pendentes(), "#F9A825"),
+            ("Aprovados", contar_aprovados(), "#2E7D32"),
+            ("Reprovados", contar_reprovados(), "#C62828"),
+            ("Credenciados", contar_credenciados(), "#6A1B9A"),
+        ]
+
+        for titulo, valor, cor in dados:
+
+            card = tk.Frame(
+                cards,
+                bg="white",
+                bd=1,
+                relief="solid"
+            )
+
+            card.pack(
+                side="left",
+                expand=True,
+                fill="both",
+                padx=8,
+                ipadx=10,
+                ipady=15
+            )
+
+            tk.Label(
+                card,
+                text=titulo,
+                bg="white",
+                fg=cor,
+                font=("Segoe UI", 11, "bold")
+            ).pack(pady=(10, 5))
+
+            tk.Label(
+                card,
+                text=str(valor),
+                bg="white",
+                fg="#222",
+                font=("Segoe UI", 28, "bold")
+            ).pack(pady=(0, 12))
+
+        ttk.Separator(frame, orient="horizontal").pack(
+            fill="x",
+            pady=25
+        )
 
         tk.Label(
             frame,
-            text="Bem-vindo ao Sistema de Gestão da Exposição",
+            text="Resumo",
             bg="#F4F4F4",
-            font=("Segoe UI", 14)
-        ).pack()
+            font=("Segoe UI", 16, "bold")
+        ).pack(anchor="w")
+
+        texto = (
+            "• Utilize 'Importar CSV' para carregar novas inscrições.\n\n"
+            "• Avalie os veículos na tela 'Expositores'.\n\n"
+            "• Faça o credenciamento apenas dos expositores aprovados.\n\n"
+            "• Exporte listas em 'Relatórios'."
+        )
+
+        tk.Label(
+            frame,
+            text=texto,
+            justify="left",
+            bg="#F4F4F4",
+            font=("Segoe UI", 11)
+        ).pack(anchor="w", pady=15)
 
     # ======================================================
-
+   
     def importar(self):
 
         importar_csv()
+
         self.atualizar_status()
+
+        self.dashboard()
 
     # ======================================================
 

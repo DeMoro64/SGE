@@ -14,7 +14,8 @@ def importar_csv():
     if not arquivo:
         return
 
-    quantidade = 0
+    novos = 0
+    existentes = 0
 
     with open(arquivo, encoding="utf-8-sig", newline="") as csvfile:
 
@@ -42,9 +43,18 @@ def importar_csv():
             )
 
             inserir_expositor(dados)
-            quantidade += 1
+            if inserir_expositor(dados):
+                novos += 1
+            else:
+                existentes += 1
 
     messagebox.showinfo(
+
         "Importação concluída",
-        f"{quantidade} inscrições importadas."
+
+        f"""
+    Novos registros: {novos}
+
+    Registros já existentes: {existentes}
+    """
     )

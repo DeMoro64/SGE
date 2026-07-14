@@ -1,150 +1,59 @@
 import sqlite3
 
-
 DB = "sge.db"
 
+
+# ============================================================
+# CONEXÃO
+# ============================================================
 
 def conectar():
     return sqlite3.connect(DB)
 
 
+# ============================================================
+# BANCO
+# ============================================================
+
 def criar_banco():
 
-    conexao = conectar()
-    cursor = conexao.cursor()
+    with conectar() as conexao:
 
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS expositores (
+        cursor = conexao.cursor()
 
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS expositores (
 
-            submission_id TEXT UNIQUE,
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
 
-            nome TEXT,
+                submission_id TEXT UNIQUE,
 
-            email TEXT,
+                nome TEXT,
+                email TEXT,
+                telefone TEXT,
 
-            telefone TEXT,
+                cidade TEXT,
+                estado TEXT,
 
-            cidade TEXT,
+                fabricante TEXT,
+                modelo TEXT,
+                ano TEXT,
+                cor TEXT,
+                placa TEXT,
 
-            estado TEXT,
+                categoria TEXT,
 
-            fabricante TEXT,
+                observacoes TEXT,
+                fotos TEXT,
 
-            modelo TEXT,
+                status TEXT DEFAULT 'PENDENTE',
 
-            ano TEXT,
+                credenciado INTEGER DEFAULT 0
 
-            cor TEXT,
+            )
+        """)
 
-            placa TEXT,
-
-            categoria TEXT,
-
-            observacoes TEXT,
-
-            fotos TEXT,
-
-            status TEXT DEFAULT 'PENDENTE',
-
-            credenciado INTEGER DEFAULT 0
-
-        )
-    """)
-
-    conexao.commit()
-    conexao.close()
-
-
-# ============================================================
-# CONSULTAS
-# ============================================================
-
-def contar_expositores():
-
-    conexao = conectar()
-    cursor = conexao.cursor()
-
-    cursor.execute("SELECT COUNT(*) FROM expositores")
-
-    total = cursor.fetchone()[0]
-
-    conexao.close()
-
-    return total
-
-
-def contar_aprovados():
-
-    conexao = conectar()
-    cursor = conexao.cursor()
-
-    cursor.execute("""
-        SELECT COUNT(*)
-        FROM expositores
-        WHERE status='APROVADO'
-    """)
-
-    total = cursor.fetchone()[0]
-
-    conexao.close()
-
-    return total
-
-
-def contar_pendentes():
-
-    conexao = conectar()
-    cursor = conexao.cursor()
-
-    cursor.execute("""
-        SELECT COUNT(*)
-        FROM expositores
-        WHERE status='PENDENTE'
-    """)
-
-    total = cursor.fetchone()[0]
-
-    conexao.close()
-
-    return total
-
-
-def contar_reprovados():
-
-    conexao = conectar()
-    cursor = conexao.cursor()
-
-    cursor.execute("""
-        SELECT COUNT(*)
-        FROM expositores
-        WHERE status='REPROVADO'
-    """)
-
-    total = cursor.fetchone()[0]
-
-    conexao.close()
-
-    return total
-
-
-def contar_credenciados():
-
-    conexao = conectar()
-    cursor = conexao.cursor()
-
-    cursor.execute("""
-        SELECT COUNT(*)
-        FROM expositores
-        WHERE credenciado=1
-    """)
-
-    total = cursor.fetchone()[0]
-
-    conexao.close()
-
-    return total
+        conexao.commit()
 
 
 # ============================================================
@@ -153,36 +62,121 @@ def contar_credenciados():
 
 def inserir_expositor(dados):
 
-    conexao = conectar()
-    cursor = conexao.cursor()
+    with conectar() as conexao:
 
-    cursor.execute("""
+        conexao.execute("""
 
-        INSERT OR IGNORE INTO expositores (
+            INSERT OR IGNORE INTO expositores (
 
-            submission_id,
-            nome,
-            email,
-            telefone,
-            cidade,
-            estado,
-            fabricante,
-            modelo,
-            ano,
-            cor,
-            placa,
-            categoria,
-            observacoes,
-            fotos
+                submission_id,
+                nome,
+                email,
+                telefone,
+                cidade,
+                estado,
+                fabricante,
+                modelo,
+                ano,
+                cor,
+                placa,
+                categoria,
+                observacoes,
+                fotos
 
-        )
+            )
 
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 
-    """, dados)
+        """, dados)
 
-    conexao.commit()
-    conexao.close()
+        conexao.commit()
+
+
+# ============================================================
+# CONSULTAS GERAIS
+# ============================================================
+
+def executar(sql, parametros=()):
+
+    with conectar() as conexao:
+
+        cur = conexao.cursor()
+        cur.execute(sql, parametros)
+
+        return cur.fetchall()
+
+
+def executar_um(sql, parametros=()):
+
+    with conectar() as conexao:
+
+        cur = conexao.cursor()
+        cur.execute(sql, parametros)
+
+        return cur.fetchone()
+
+
+# ============================================================
+# CONTADORES
+# ============================================================
+
+def contar_expositores():
+
+    return executar_um(
+        "SELECT COUNT(*) FROM expositores"
+    )[0]
+
+
+def contar_pendentes():
+
+    return executar_um("""
+
+        SELECT COUNT(*)
+
+        FROM expositores
+
+        WHERE status='PENDENTE'
+
+    """)[0]
+
+
+def contar_aprovados():
+
+    return executar_um("""
+
+        SELECT COUNT(*)
+
+        FROM expositores
+
+        WHERE status='APROVADO'
+
+    """)[0]
+
+
+def contar_reprovados():
+
+    return executar_um("""
+
+        SELECT COUNT(*)
+
+        FROM expositores
+
+        WHERE status='REPROVADO'
+
+    """)[0]
+
+
+def contar_credenciados():
+
+    return executar_um("""
+
+        SELECT COUNT(*)
+
+        FROM expositores
+
+        WHERE credenciado=1
+
+    """)[0]
 
 
 # ============================================================
@@ -191,12 +185,10 @@ def inserir_expositor(dados):
 
 def listar_expositores():
 
-    conexao = conectar()
-    cursor = conexao.cursor()
-
-    cursor.execute("""
+    return executar("""
 
         SELECT
+
             nome,
             cidade,
             fabricante,
@@ -210,8 +202,70 @@ def listar_expositores():
 
     """)
 
-    dados = cursor.fetchall()
 
-    conexao.close()
+# ============================================================
+# NOVAS FUNÇÕES
+# ============================================================
 
-    return dados
+def buscar_expositor(id_expositor):
+
+    return executar_um("""
+
+        SELECT *
+
+        FROM expositores
+
+        WHERE id=?
+
+    """, (id_expositor,))
+
+
+def alterar_status(id_expositor, status):
+
+    with conectar() as conexao:
+
+        conexao.execute("""
+
+            UPDATE expositores
+
+            SET status=?
+
+            WHERE id=?
+
+        """, (status, id_expositor))
+
+        conexao.commit()
+
+
+def alterar_credenciamento(id_expositor, valor=1):
+
+    with conectar() as conexao:
+
+        conexao.execute("""
+
+            UPDATE expositores
+
+            SET credenciado=?
+
+            WHERE id=?
+
+        """, (valor, id_expositor))
+
+        conexao.commit()
+
+
+def atualizar_observacoes(id_expositor, texto):
+
+    with conectar() as conexao:
+
+        conexao.execute("""
+
+            UPDATE expositores
+
+            SET observacoes=?
+
+            WHERE id=?
+
+        """, (texto, id_expositor))
+
+        conexao.commit()
