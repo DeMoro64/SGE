@@ -8,19 +8,37 @@ from tkinter import ttk
 
 from database import (
     criar_banco,
-    contar_expositores,
+
     contar_pendentes,
-    contar_aprovados,
     contar_reprovados,
-    contar_credenciados,
+    contar_comunicacoes_pendentes,
     contar_lista_branca,
     contar_aprovados_comissao,
-    contar_comunicacoes_pendentes,
-    contar_veiculos,
-    contar_expositores_unicos,
-    contar_associados_cbhc,
-    contar_outros_expositores,
-    listar_comunicacoes_pendentes
+    listar_comunicacoes_pendentes,
+
+    veiculos_inscritos,
+    veiculos_cbhc,
+    veiculos_visitantes,
+    veiculos_aprovados,
+    veiculos_aprovados_cbhc,
+    veiculos_aprovados_visitantes,
+    veiculos_credenciados,
+    veiculos_credenciados_cbhc,
+    veiculos_credenciados_visitantes,
+
+    expositores_inscritos,
+    expositores_cbhc,
+    expositores_visitantes,
+    expositores_aprovados,
+    expositores_aprovados_cbhc,
+    expositores_aprovados_visitantes,
+    expositores_credenciados,
+    expositores_credenciados_cbhc,
+    expositores_credenciados_visitantes,
+
+    percentual_aprovados,
+    percentual_credenciados,
+    obter_ultima_importacao
 )
 
 from importador import importar_csv
@@ -132,97 +150,338 @@ class SGE(tk.Tk):
         self.limpar_area()
 
         frame = tk.Frame(self.area, bg="#F4F4F4")
-        frame.pack(fill="both", expand=True, padx=20, pady=20)
+        frame.pack(fill="both", expand=True, padx=20, pady=15)
 
         tk.Label(
             frame,
             text="DASHBOARD",
             bg="#F4F4F4",
-            font=("Segoe UI", 26, "bold")
-        ).pack(pady=(0, 20))
+            font=("Segoe UI",24,"bold")
+        ).pack(pady=(0,12))
 
-        cards = tk.Frame(frame, bg="#F4F4F4")
+        cards = tk.Frame(frame,bg="#F4F4F4")
         cards.pack(fill="x")
 
+        total = veiculos_inscritos()
+        aprovados = veiculos_aprovados()
+        cred = veiculos_credenciados()
+
         dados = [
-            ("Veículos", contar_veiculos(), "#1976D2"),
-            ("Expositores", contar_expositores_unicos(), "#1565C0"),
-            ("CBHC", contar_associados_cbhc(), "#00897B"),
-            ("Outros", contar_outros_expositores(), "#5E35B1"),
-            ("Pendentes", contar_pendentes(), "#F9A825"),
-            ("Aprovados", contar_aprovados(), "#2E7D32"),
-            ("Reprovados", contar_reprovados(), "#C62828"),
+
+            ("Inscritos",
+            total,
+            "100%",
+            "#1565C0"),
+
+            ("Pendentes",
+            contar_pendentes(),
+            "",
+            "#F9A825"),
+
+            ("Aprovados",
+            aprovados,
+            f"{percentual_aprovados(total,aprovados)}%",
+            "#2E7D32"),
+
+            ("Reprovados",
+            contar_reprovados(),
+            "",
+            "#C62828"),
+
+            ("Credenciados",
+            cred,
+            f"{percentual_credenciados(aprovados,cred)}%",
+            "#6A1B9A")
         ]
 
-        for titulo, valor, cor in dados:
+        for titulo,valor,pct,cor in dados:
 
-            card = tk.Frame(
-                cards,
-                bg="white",
-                bd=1,
-                relief="solid"
-            )
-
-            card.pack(
-                side="left",
-                expand=True,
-                fill="both",
-                padx=8,
-                ipadx=10,
-                ipady=15
-            )
+            card=tk.Frame(cards,bg="white",bd=1,relief="solid")
+            card.pack(side="left",expand=True,fill="both",padx=6, pady=3)
 
             tk.Label(
                 card,
                 text=titulo,
                 bg="white",
                 fg=cor,
-                font=("Segoe UI", 11, "bold")
-            ).pack(pady=(10, 5))
+                font=("Segoe UI",11,"bold")
+            ).pack(pady=(8,4))
 
             tk.Label(
                 card,
                 text=str(valor),
                 bg="white",
-                fg="#222",
-                font=("Segoe UI", 28, "bold")
-            ).pack(pady=(0, 12))
+                font=("Segoe UI",26,"bold")
+            ).pack()
 
-        ttk.Separator(frame, orient="horizontal").pack(
+            tk.Label(
+                card,
+                text=pct,
+                bg="white",
+                fg="#666"
+            ).pack(pady=(0,6))
+
+        painel = tk.Frame(frame, bg="#F4F4F4")
+        painel.pack(fill="x")
+
+        self.criar_painel_veiculos(painel)
+
+        self.criar_painel_expositores(painel)
+
+        self.criar_painel_importacao(painel)
+
+    # ======================================================
+
+    def criar_painel_veiculos(self, parent):
+
+        frame = tk.LabelFrame(
+            parent,
+            text="VEÍCULOS",
+            bg="white",
+            font=("Segoe UI",11,"bold"),
+            padx=15,
+            pady=8
+        )
+
+        frame.pack(
             fill="x",
-            pady=25
+            padx=10,
+            pady=(10)
         )
 
-        tk.Label(
-            frame,
-            text="Situação da Avaliação",
-            bg="#F4F4F4",
-            font=("Segoe UI", 16, "bold")
-        ).pack(anchor="w")
+        cards = tk.Frame(frame, bg="white")
+        cards.pack(fill="x", pady=10)
 
-        texto = (
-                f"✔ Total de veículos aprovados: {contar_aprovados()}\n\n"
-
-                f"• {contar_lista_branca()} aprovado(s) pela Lista Branca.\n\n"
-
-                f"• {contar_aprovados_comissao()} aprovado(s) pela Comissão.\n\n"
-
-                f"• {contar_reprovados()} veículo(s) reprovado(s).\n\n"
-
-                f"• {contar_pendentes()} veículo(s) aguardando avaliação."
-
+        self.card_resumo(
+            cards,
+            "Inscritos",
+            veiculos_inscritos(),
+            [
+                ("CBHC", veiculos_cbhc()),
+                ("Visitantes", veiculos_visitantes())
+            ]
         )
+
+        self.card_resumo(
+            cards,
+            "Aprovados",
+            f"{veiculos_aprovados()} ({percentual_aprovados(veiculos_inscritos(), veiculos_aprovados())}%)",
+            [
+                ("CBHC", veiculos_aprovados_cbhc()),
+                ("Visitantes", veiculos_aprovados_visitantes())
+            ]
+        )
+
+        self.card_resumo(
+            cards,
+            "Credenciados",
+            f"{veiculos_credenciados()} ({percentual_credenciados(veiculos_aprovados(), veiculos_credenciados())}%)",
+            [
+                ("CBHC", veiculos_credenciados_cbhc()),
+                ("Visitantes", veiculos_credenciados_visitantes())
+            ]
+        )
+
+    # ======================================================
+
+    def criar_painel_expositores(self, parent):
+
+        frame = tk.LabelFrame(
+            parent,
+            text="EXPOSITORES",
+            bg="white",
+            font=("Segoe UI",11,"bold"),
+            padx=15,
+            pady=8
+        )
+
+        frame.pack(
+            fill="x",
+            padx=10,
+            pady=(5,10)
+        )
+    
+        cards = tk.Frame(frame, bg="white")
+        cards.pack(fill="x", pady=10)
+
+        self.card_resumo(
+            cards,
+            "Inscritos",
+            expositores_inscritos(),
+            [
+                ("CBHC", expositores_cbhc()),
+                ("Visitantes", expositores_visitantes())
+            ]
+        )
+
+        self.card_resumo(
+            cards,
+            "Aprovados",
+            f"{expositores_aprovados()} ({percentual_aprovados(expositores_inscritos(), expositores_aprovados())}%)",
+            [
+                ("CBHC", expositores_aprovados_cbhc()),
+                ("Visitantes", expositores_aprovados_visitantes())
+            ]
+        )
+
+        self.card_resumo(
+            cards,
+            "Credenciados",
+            f"{expositores_credenciados()} ({percentual_credenciados(expositores_aprovados(), expositores_credenciados())}%)",
+            [
+                ("CBHC", expositores_credenciados_cbhc()),
+                ("Visitantes", expositores_credenciados_visitantes())
+            ]
+        )
+
+    # ======================================================
+
+    def criar_painel_importacao(self, parent):
+
+        frame = tk.LabelFrame(
+            parent,
+            text="ÚLTIMA IMPORTAÇÃO",
+            bg="white",
+            font=("Segoe UI", 11, "bold"),
+            padx=15,
+            pady=8
+        )
+
+        frame.pack(
+            fill="x",
+            padx=10,
+            pady=(5, 10)
+        )
+
+        data, arquivo = obter_ultima_importacao()
+
+        if not data:
+            data = "Nenhuma importação realizada"
+            arquivo = "-"
+
+        if data:
+
+            texto = f"{data}h - {arquivo}"
+
+        else:
+
+            texto = "Nenhuma importação realizada."
 
         tk.Label(
             frame,
             text=texto,
-            justify="left",
-            bg="#F4F4F4",
-            font=("Segoe UI", 11)
-        ).pack(anchor="w", pady=15)
+            bg="white",
+            fg="#444444",
+            font=("Segoe UI", 10)
+        ).pack(
+            anchor="w",
+            padx=12,
+            pady=(6,8)
+        )
+
 
     # ======================================================
-   
+    # RODAPÉ DO DASHBOARD
+    # ======================================================
+
+    def criar_rodape_dashboard(self, parent):
+
+        data, arquivo = obter_ultima_importacao()
+
+        frame = tk.Frame(parent, bg="#F4F4F4")
+        frame.pack(fill="x", pady=(10, 0))
+
+        ttk.Separator(frame).pack(fill="x", pady=(0, 8))
+
+        if data:
+
+            texto = (
+                f"Última importação: {data}\n"
+                f"Arquivo: {arquivo}"
+            )
+
+        else:
+
+            texto = "Nenhuma importação realizada."
+
+        tk.Label(
+            frame,
+            text="Última importação",
+            bg="white",
+            fg="#333333",
+            font=("Segoe UI", 9, "bold")
+        ).pack(anchor="w", padx=12)
+
+        tk.Label(
+            frame,
+            text=data,
+            bg="white",
+            fg="#666666",
+            font=("Segoe UI", 9)
+        ).pack(anchor="w", padx=12)
+
+        tk.Label(
+            frame,
+            text=f"Arquivo: {arquivo}",
+            bg="white",
+            fg="#666666",
+            font=("Segoe UI", 9)
+        ).pack(anchor="w", padx=12, pady=(4, 6))
+
+    # ======================================================
+
+    def card_resumo(self, parent, titulo, total, itens):
+
+        card = tk.Frame(
+            parent,
+            bg="#F8F8F8",
+            relief="solid",
+            bd=1
+        )
+
+        card.pack(
+            side="left",
+            fill="x",
+            expand=True,
+            padx=8,
+            pady=5
+        )
+
+        tk.Label(
+            card,
+            text=titulo,
+            bg="#F8F8F8",
+            font=("Segoe UI",11,"bold")
+        ).pack(pady=(6,3))
+
+        tk.Label(
+            card,
+            text=str(total),
+            bg="#F8F8F8",
+            font=("Segoe UI",18,"bold")
+        ).pack()
+
+        ttk.Separator(card).pack(fill="x", padx=10, pady=8)
+
+        for nome, valor in itens:
+
+            linha = tk.Frame(card, bg="#F8F8F8")
+            linha.pack(fill="x", padx=10, pady=2)
+
+            tk.Label(
+                linha,
+                text=nome,
+                bg="#F8F8F8"
+            ).pack(side="left")
+
+            tk.Label(
+                linha,
+                text=str(valor),
+                bg="#F8F8F8",
+                font=("Segoe UI",10,"bold")
+            ).pack(side="right")
+
+    # ======================================================
 
     def comunicacoes(self):
         self.limpar_area()
@@ -263,7 +522,7 @@ class SGE(tk.Tk):
         frame_lista.pack(
             fill="both",
             expand=True,
-            pady=10
+            pady=5
         )
 
         frame_lista.pack_propagate(False)

@@ -61,7 +61,31 @@ def criar_banco():
             )
         """)
 
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS configuracoes (
+
+                id INTEGER PRIMARY KEY,
+
+                ultima_importacao TEXT,
+
+                arquivo_importado TEXT
+
+            )
+        """)
+
         conexao.commit()
+
+        cursor.execute("""
+            INSERT OR IGNORE INTO configuracoes (
+                id
+            )
+            VALUES (
+                1
+            )
+        """)
+
+        conexao.commit()
+
         # -------------------------------------------------
         # Atualiza banco para novas versões
         # -------------------------------------------------
@@ -328,6 +352,44 @@ def contar_credenciados():
     """)[0]
 
 
+
+
+# ============================================================
+# ESTATÍSTICAS DO DASHBOARD (Sprint 4.1)
+# ============================================================
+
+def _contar(where="", params=()):
+    sql="SELECT COUNT(*) FROM expositores"
+    if where: sql+=" WHERE "+where
+    return executar_um(sql, params)[0]
+
+def veiculos_inscritos(): return _contar()
+def veiculos_cbhc(): return _contar("eh_cbhc=1")
+def veiculos_visitantes(): return _contar("eh_cbhc=0")
+def veiculos_aprovados(): return _contar("status='APROVADO'")
+def veiculos_aprovados_cbhc(): return _contar("status='APROVADO' AND eh_cbhc=1")
+def veiculos_aprovados_visitantes(): return _contar("status='APROVADO' AND eh_cbhc=0")
+def veiculos_credenciados(): return _contar("credenciado=1")
+def veiculos_credenciados_cbhc(): return _contar("credenciado=1 AND eh_cbhc=1")
+def veiculos_credenciados_visitantes(): return _contar("credenciado=1 AND eh_cbhc=0")
+
+def expositores_inscritos(): return executar_um("SELECT COUNT(DISTINCT nome) FROM expositores")[0]
+def expositores_cbhc(): return executar_um("SELECT COUNT(DISTINCT nome) FROM expositores WHERE eh_cbhc=1")[0]
+def expositores_visitantes(): return executar_um("SELECT COUNT(DISTINCT nome) FROM expositores WHERE eh_cbhc=0")[0]
+def expositores_aprovados(): return executar_um("SELECT COUNT(DISTINCT nome) FROM expositores WHERE status='APROVADO'")[0]
+def expositores_aprovados_cbhc(): return executar_um("SELECT COUNT(DISTINCT nome) FROM expositores WHERE status='APROVADO' AND eh_cbhc=1")[0]
+def expositores_aprovados_visitantes(): return executar_um("SELECT COUNT(DISTINCT nome) FROM expositores WHERE status='APROVADO' AND eh_cbhc=0")[0]
+def expositores_credenciados(): return executar_um("SELECT COUNT(DISTINCT nome) FROM expositores WHERE credenciado=1")[0]
+def expositores_credenciados_cbhc(): return executar_um("SELECT COUNT(DISTINCT nome) FROM expositores WHERE credenciado=1 AND eh_cbhc=1")[0]
+def expositores_credenciados_visitantes(): return executar_um("SELECT COUNT(DISTINCT nome) FROM expositores WHERE credenciado=1 AND eh_cbhc=0")[0]
+
+def percentual_aprovados(total, aprovados):
+    return round((aprovados/total)*100,1) if total else 0
+
+def percentual_credenciados(aprovados, credenciados):
+    return round((credenciados/aprovados)*100,1) if aprovados else 0
+
+
 # ============================================================
 # LISTAGEM
 # ============================================================
@@ -522,3 +584,50 @@ def contar_comunicacoes_pendentes():
         WHERE status='APROVADO'
           AND status_comunicacao='PENDENTE'
     """)[0]
+
+# ============================================================
+# CONFIGURAÇÕES
+# ============================================================
+
+def atualizar_ultima_importacao(nome_arquivo):
+
+    from datetime import datetime
+
+    with conectar() as conexao:
+
+        cursor = conexao.cursor()
+
+        cursor.execute("""
+            UPDATE configuracoes
+            SET
+                ultima_importacao = ?,
+                arquivo_importado = ?
+            WHERE id = 1
+        """, (
+            datetime.now().strftime("%d/%m/%Y - %H:%Mh"),
+            nome_arquivo
+        ))
+
+        conexao.commit()
+
+
+def obter_ultima_importacao():
+
+    with conectar() as conexao:
+
+        cursor = conexao.cursor()
+
+        cursor.execute("""
+            SELECT
+                ultima_importacao,
+                arquivo_importado
+            FROM configuracoes
+            WHERE id = 1
+        """)
+
+        resultado = cursor.fetchone()
+
+        if resultado:
+            return resultado
+
+        return (None, None)

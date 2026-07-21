@@ -1,6 +1,6 @@
 import csv
 from tkinter import filedialog, messagebox
-from database import inserir_expositor
+from database import inserir_expositor, atualizar_ultima_importacao
 
 def _valor(linha,*nomes):
     for n in nomes:
@@ -70,6 +70,10 @@ def importar_csv():
                 else:
                     existentes+=1
 
+
+        import os
+
+        atualizar_ultima_importacao(os.path.basename(arquivo))
 
         messagebox.showinfo(
             "Importação concluída",
