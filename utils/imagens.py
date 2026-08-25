@@ -22,18 +22,20 @@ from tkinter import messagebox
 
 register_heif_opener()
 
-
 # ============================================================
 # PASTAS
 # ============================================================
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+import sys
 
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent.parent.parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
 
 PASTA_FOTOS = BASE_DIR / "fotos"
 
-PASTA_FOTOS.mkdir(exist_ok=True)
-
+PASTA_FOTOS.mkdir(parents=True, exist_ok=True)
 
 # ============================================================
 # UTILIDADES

@@ -21,10 +21,20 @@ from pathlib import Path
 import qrcode
 from PIL import Image, ImageDraw, ImageFont
 
-# Pasta onde os QR Codes serão armazenados
-PASTA_QRCODES = Path("qrcodes")
-PASTA_QRCODES.mkdir(exist_ok=True)
+# ============================================================
+# PASTAS
+# ============================================================
 
+import sys
+
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent.parent.parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
+
+PASTA_QRCODES = BASE_DIR / "qrcodes"
+
+PASTA_QRCODES.mkdir(parents=True, exist_ok=True)
 
 def _criar_documento(
     qr,
