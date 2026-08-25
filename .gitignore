@@ -11,3 +11,25 @@ backups/
 *.log
 
 banco/*.db
+
+# PyInstaller
+build/
+dist/
+
+# Banco SQLite
+sge.db
+*.db-journal
+
+# Fotos e QR Codes
+fotos/
+qrcodes/
+
+# Arquivos temporários
+*.tmp
+*.bak
+
+# Configurações locais com credenciais
+config.py
+config_graph.py
+dados/
+dist_novo/

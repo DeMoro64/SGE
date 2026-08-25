@@ -2,6 +2,13 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import sqlite3
 
+from database import (
+    conectar as conectar_banco,
+    alterar_placa
+)
+
+from utils.normalizacao import normalizar_nome
+
 from utils.imagens import (
     separar_urls,
     nome_arquivo,
@@ -11,8 +18,6 @@ from utils.imagens import (
 
 from telas.visualizador_fotos import VisualizadorFotos
 
-
-DB = "sge.db"
 
 
 class ExpositoresFrame(ttk.Frame):
@@ -30,7 +35,9 @@ class ExpositoresFrame(ttk.Frame):
     # ------------------------------------------------------------------
 
     def conectar(self):
-        return sqlite3.connect(DB)
+        con = conectar_banco()
+        con.row_factory = sqlite3.Row
+        return con
 
     # ------------------------------------------------------------------
 
@@ -51,6 +58,11 @@ class ExpositoresFrame(ttk.Frame):
         entry.pack(side="left", padx=5)
         entry.bind("<KeyRelease>", lambda e: self.carregar_lista())
 
+        entry.bind(
+            "<Escape>",
+            self.limpar_pesquisa
+        )
+
         ttk.Label(topo, text="Status:").pack(side="left", padx=(15,5))
 
         self.filtro = tk.StringVar(value="TODOS")
@@ -58,28 +70,35 @@ class ExpositoresFrame(ttk.Frame):
         cmb = ttk.Combobox(
             topo,
             textvariable=self.filtro,
-            values=("TODOS","PENDENTE","APROVADO","REPROVADO"),
+            values=("TODOS", "PENDENTE", "APROVADO", "REPROVADO", "DUPLICADO", "CBHC", "VISITANTES"),
             state="readonly",
             width=15
         )
 
         cmb.pack(side="left")
 
+        self.lbl_resumo = ttk.Label(
+            topo,
+            text="",
+            font=("Segoe UI", 9, "bold")
+        )
+
+        self.lbl_resumo.pack(
+            side="left",
+            padx=(15, 0)
+        )
+
         cmb.bind(
             "<<ComboboxSelected>>",
             lambda e: self.carregar_lista()
         )
 
-        ttk.Button(
-            topo,
-            text="📧 Enviar comunicações",
-            command=self.enviar_comunicacoes
-        ).pack(side="right")
-
         colunas = (
             "Status",
+            "E-mail",
             "CBHC",
             "Nome",
+            "Apelido",
             "Cidade",
             "Fabricante",
             "Modelo",
@@ -94,16 +113,18 @@ class ExpositoresFrame(ttk.Frame):
         )
 
         for coluna in colunas:
-            self.tree.heading(coluna, text=coluna)
+            self.tree.heading(coluna, text=coluna, anchor="w")
 
-            self.tree.column("Status", width=90, anchor="center")
+            self.tree.column("Status", width=70, anchor="w")
+            self.tree.column("E-mail", width=45, anchor="center", stretch=False)
             self.tree.column("CBHC", width=45, anchor="center", stretch=False)
-            self.tree.column("Nome", width=240)
-            self.tree.column("Cidade", width=120)
-            self.tree.column("Fabricante", width=120)
-            self.tree.column("Modelo", width=150)
-            self.tree.column("Ano", width=60, anchor="center")
-            self.tree.column("Placa", width=90, anchor="center")
+            self.tree.column("Nome", width=240, anchor="w")
+            self.tree.column("Apelido", width=120, anchor="w")
+            self.tree.column("Cidade", width=120, anchor="w")
+            self.tree.column("Fabricante", width=120, anchor="w")
+            self.tree.column("Modelo", width=150, anchor="w")
+            self.tree.column("Ano", width=40, anchor="w")
+            self.tree.column("Placa", width=70, anchor="w")
 
             self.tree.tag_configure(
                 "PENDENTE",
@@ -126,6 +147,14 @@ class ExpositoresFrame(ttk.Frame):
 
     # ------------------------------------------------------------------
 
+    def limpar_pesquisa(self, event=None):
+
+        self.pesquisa.set("")
+
+        self.carregar_lista()
+
+        return "break"  
+   
     def carregar_lista(self):
 
         for item in self.tree.get_children():
@@ -143,13 +172,15 @@ class ExpositoresFrame(ttk.Frame):
         SELECT
             id,
             status,
+            status_comunicacao,
             eh_cbhc,
             nome,
+            apelido,
             cidade,
             fabricante,
             modelo,
             ano,
-            placa
+            placa_normalizada AS placa
             
         FROM expositores
 
@@ -159,35 +190,40 @@ class ExpositoresFrame(ttk.Frame):
 
         parametros = []
 
-        if filtro != "TODOS":
+        if filtro == "CBHC":
 
-            sql += " AND status=? "
+            sql += " AND eh_cbhc = 1 "
+
+        elif filtro == "VISITANTES":
+
+            sql += " AND eh_cbhc = 0 "
+
+        elif filtro != "TODOS":
+
+            sql += " AND status = ? "
 
             parametros.append(filtro)
 
         if texto:
 
+            texto_normalizado = normalizar_nome(texto)
+
             sql += """
-
             AND (
-
-                nome LIKE ?
-
-                OR placa LIKE ?
-
+                nome_normalizado LIKE ?
+                OR nome LIKE ?
+                OR placa_normalizada LIKE ?
                 OR submission_id LIKE ?
-
                 OR fabricante LIKE ?
-
                 OR modelo LIKE ?
-
             )
-
             """
 
+            pesquisa_normalizada = f"%{texto_normalizado}%"
             pesquisa = f"%{texto}%"
 
             parametros.extend([
+                pesquisa_normalizada,
                 pesquisa,
                 pesquisa,
                 pesquisa,
@@ -203,31 +239,77 @@ class ExpositoresFrame(ttk.Frame):
 
         for registro in registros:
 
-            print(registro)
+            email = ""
+
+            if registro[2] == "ENVIADO":
+                email = "✓"
+            elif registro[2] == "ERRO":
+                email = "⚠"
 
             self.tree.insert(
-
                 "",
-
                 "end",
-
                 iid=registro[0],
-
                 values=(
-                    registro[1],                         # Status
-                    "✓" if registro[2] else "",          # CBHC
-                    registro[3],                         # Nome
-                    registro[4],                         # Cidade
-                    registro[5],                         # Fabricante
-                    registro[6],                         # Modelo
-                    registro[7],                         # Ano
-                    registro[8],                         # Placa
+                    registro[1],          # Status
+                    email,                # Email
+                    "✓" if registro[3] else "",
+                    registro[4],          # Nome
+                    registro[5],          # Apelido
+                    registro[6],          # Cidade
+                    registro[7],          # Fabricante
+                    registro[8],          # Modelo
+                    registro[9],          # Ano
+                    registro[10],         # Placa
                 ),
-
                 tags=(registro[1],)
-
             )
-        
+
+        # Resumo operacional
+
+        cur.execute("SELECT COUNT(*) FROM expositores WHERE status<>'DUPLICADO'")
+        validas = cur.fetchone()[0]
+
+        cur.execute("SELECT COUNT(*) FROM expositores WHERE status='DUPLICADO'")
+        duplicadas = cur.fetchone()[0]
+
+        cur.execute("SELECT COUNT(*) FROM expositores WHERE status='PENDENTE'")
+        pendentes = cur.fetchone()[0]
+
+        cur.execute("SELECT COUNT(*) FROM expositores WHERE status='APROVADO'")
+        aprovadas = cur.fetchone()[0]
+
+        cur.execute("SELECT COUNT(*) FROM expositores WHERE status='REPROVADO'")
+        reprovadas = cur.fetchone()[0]
+
+        cur.execute("""
+            SELECT COUNT(*)
+            FROM expositores
+            WHERE eh_cbhc=1
+            AND status<>'DUPLICADO'
+        """)
+        associados = cur.fetchone()[0]
+
+        cur.execute("""
+            SELECT COUNT(*)
+            FROM expositores
+            WHERE eh_cbhc=0
+            AND status<>'DUPLICADO'
+        """)
+        visitantes = cur.fetchone()[0]
+
+        self.lbl_resumo.config(
+            text=(
+                f"Inscrições válidas: {validas} | "
+                f"Duplicadas: {duplicadas} | "
+                f"Pendentes: {pendentes} | "
+                f"Aprovadas: {aprovadas} | "
+                f"Reprovadas: {reprovadas} | "
+                f"Associados: {associados} | "
+                f"Visitantes: {visitantes}"
+            )
+        )
+                
         con.close()
 
     # ------------------------------------------------------------------
@@ -259,6 +341,11 @@ class ExpositoresFrame(ttk.Frame):
         janela.title("Ficha de Avaliação")
         janela.state("zoomed")
         janela.grab_set()
+
+        janela.bind(
+            "<Escape>",
+            lambda event: janela.destroy()
+        )
 
         # ==========================================================
         # FRAME PRINCIPAL
@@ -300,21 +387,26 @@ class ExpositoresFrame(ttk.Frame):
         campos = [
 
             ("Nome", dados[2]),
+            ("Apelido", dados["apelido"]),
             ("Cidade", dados[5]),
             ("Estado", dados[6]),
             ("Fabricante", dados[7]),
             ("Modelo", dados[8]),
             ("Ano", dados[9]),
-            ("Cor", dados[10]),
             ("Placa", dados[11]),
-            ("Categoria", dados[12]),
-            ("Status", dados[15])
+            ("Status", dados[15]),
 
         ]
 
         linha = 0
 
         for titulo, valor in campos:
+
+            espaco = (15, 5) if titulo in (
+                "Cidade",
+                "Fabricante",
+                "Status",
+            ) else 5
 
             ttk.Label(
                 frame_dados,
@@ -324,7 +416,7 @@ class ExpositoresFrame(ttk.Frame):
                 row=linha,
                 column=0,
                 sticky="nw",
-                pady=5,
+                pady=espaco,
                 padx=(0,8)
             )
 
@@ -341,6 +433,93 @@ class ExpositoresFrame(ttk.Frame):
             )
 
             linha += 1
+
+            if titulo in (
+                "Apelido",
+                "Estado",
+                "Placa",
+                "Status",
+            ):
+
+                ttk.Separator(
+                    frame_dados,
+                    orient="horizontal"
+                ).grid(
+                    row=linha,
+                    column=0,
+                    columnspan=2,
+                    sticky="ew",
+                    pady=6
+                )
+
+                linha += 1
+
+        # ---------------------------------------------------------
+        # Associação ao CBHC
+        # ---------------------------------------------------------
+
+        ttk.Label(
+            frame_dados,
+            text="Associado ao CBHC:",
+            font=("Segoe UI", 9, "bold")
+        ).grid(
+            row=linha,
+            column=0,
+            sticky="nw",
+            pady=espaco,
+            padx=(0, 8)
+        )
+
+        ttk.Label(
+            frame_dados,
+            text="SIM" if dados["eh_cbhc"] else "NÃO",
+            anchor="w"
+        ).grid(
+            row=linha,
+            column=1,
+            sticky="w",
+            pady=5
+        )
+
+        linha += 1
+
+        # ---------------------------------------------------------
+        # Outros clubes
+        # ---------------------------------------------------------
+
+        ttk.Label(
+            frame_dados,
+            text="Outros clubes/associações:",
+            font=("Segoe UI", 9, "bold")
+        ).grid(
+            row=linha,
+            column=0,
+            sticky="nw",
+            pady=5,
+            padx=(0, 8)
+        )
+
+        txt_clubes = tk.Text(
+            frame_dados,
+            width=34,
+            height=3
+        )
+
+        txt_clubes.grid(
+            row=linha,
+            column=1,
+            sticky="w",
+            pady=5
+        )
+
+        txt_clubes.insert(
+            "1.0",
+            "" if dados["clubes"] is None else str(dados["clubes"])
+        )
+
+        txt_clubes.configure(state="disabled")
+
+        linha += 1
 
         ttk.Label(
             frame_dados,
@@ -397,13 +576,15 @@ class ExpositoresFrame(ttk.Frame):
             pady=(15,5)
         )
 
-        valor = dados[-1]
+        valor = dados["observacoes_comissao"]
 
         if valor in (None, "", 0, "0"):
             valor = ""
 
         txt_comissao.insert("1.0", valor)
 
+        txt_comissao.focus_set()
+        
         # ==========================================================
         # ÁREA DAS FOTOS
         # ==========================================================
@@ -491,21 +672,42 @@ class ExpositoresFrame(ttk.Frame):
             pady=10
         )
 
-        ttk.Button(
+        # ----------------------------------------------------------
+        # BOTÃO FECHAR
+        # ----------------------------------------------------------
+
+        tk.Button(
             botoes,
-            text="Aprovar",
-            command=lambda: self.alterar_status(
-                dados[0],
-                "APROVADO",
-                janela,
-                txt_comissao
-            )
+            text="Fechar",
+            command=janela.destroy,
+            width=12
         ).pack(
-            side="left",
+            side="right",
             padx=10
         )
 
-        ttk.Button(
+        # ----------------------------------------------------------
+        # BOTÃO SALVAR OBSERVAÇÕES
+        # ----------------------------------------------------------
+
+        tk.Button(
+            botoes,
+            text="Salvar Observações",
+            command=lambda: self.salvar_observacoes(
+                dados[0],
+                txt_comissao
+            ),
+            width=16
+        ).pack(
+            side="right",
+            padx=10
+        )
+
+        # ----------------------------------------------------------
+        # BOTÕES DE ALTERAÇÃO DE STATUS
+        # ----------------------------------------------------------
+
+        botao_reprovar = tk.Button(
             botoes,
             text="Reprovar",
             command=lambda: self.alterar_status(
@@ -513,23 +715,167 @@ class ExpositoresFrame(ttk.Frame):
                 "REPROVADO",
                 janela,
                 txt_comissao
-            )
-        ).pack(
-            side="left",
-            padx=10
+            ),
+            bg="#C62828",
+            fg="white",
+            activebackground="#8E0000",
+            activeforeground="white",
+            font=("Segoe UI", 9, "bold"),
+            width=12
         )
 
-        ttk.Button(
-            botoes,
-            text="Fechar",
-            command=janela.destroy
-        ).pack(
+        botao_reprovar.pack(
             side="right",
             padx=10
         )
 
+
+        botao_duplicada = tk.Button(
+            botoes,
+            text="Duplicada",
+            command=lambda: self.alterar_status(
+                dados[0],
+                "DUPLICADO",
+                janela,
+                txt_comissao
+            ),
+            width=12
+        )
+
+        botao_duplicada.pack(
+            side="right",
+            padx=10
+        )
+
+
+        botao_aprovar = tk.Button(
+            botoes,
+            text="Aprovar",
+            command=lambda: self.alterar_status(
+                dados[0],
+                "APROVADO",
+                janela,
+                txt_comissao
+            ),
+            bg="#2E7D32",
+            fg="white",
+            activebackground="#1B5E20",
+            activeforeground="white",
+            font=("Segoe UI", 9, "bold"),
+            width=12
+        )
+
+        botao_aprovar.pack(
+            side="right",
+            padx=10
+        )
+
+        # ----------------------------------------------------------
+        # CONTROLE DO STATUS ATUAL
+        # ----------------------------------------------------------
+
+        status_atual = str(dados[15] or "PENDENTE").upper()
+
+        if status_atual != "PENDENTE":
+
+            botao_aprovar.config(
+                state=tk.DISABLED,
+                bg="#A5D6A7",
+                fg="#666666"
+            )
+
+            botao_reprovar.config(
+                state=tk.DISABLED,
+                bg="#EF9A9A",
+                fg="#666666"
+            )
+
+            botao_duplicada.config(
+                state=tk.DISABLED
+            )
+
+            # ------------------------------------------------------
+            # HABILITAR ALTERAÇÃO
+            # ------------------------------------------------------
+
+            def habilitar_alteracao():
+
+                confirmar = messagebox.askyesno(
+                    "Habilitar alteração",
+                    f"Este expositor está com status "
+                    f"{status_atual}.\n\n"
+                    "Deseja habilitar novamente os "
+                    "botões de alteração de status?"
+                )
+
+                if not confirmar:
+                    return
+
+                botao_aprovar.config(
+                    state=tk.NORMAL,
+                    bg="#2E7D32",
+                    fg="white",
+                    activebackground="#1B5E20",
+                    activeforeground="white"
+                )
+
+                botao_reprovar.config(
+                    state=tk.NORMAL,
+                    bg="#C62828",
+                    fg="white",
+                    activebackground="#8E0000",
+                    activeforeground="white"
+                )
+
+                botao_duplicada.config(
+                    state=tk.NORMAL
+                )
+
+                botao_habilitar.config(
+                    state=tk.DISABLED
+                )
+
+            botao_habilitar = tk.Button(
+                botoes,
+                text="Habilitar alteração",
+                command=habilitar_alteracao,
+                width=18,
+                bg="#F2C94C",
+                fg="black",
+                activebackground="#D9A900",
+                activeforeground="black",
+                font=("Segoe UI", 9, "bold")
+            )
+            
+            botao_habilitar.pack(
+                side="left",
+                padx=10
+            )
+            
     # ------------------------------------------------------------------
 
+    def salvar_observacoes(self, id_expositor, txt_comissao):
+
+        con = self.conectar()
+        cur = con.cursor()
+
+        cur.execute("""
+            UPDATE expositores
+            SET observacoes_comissao = ?
+            WHERE id = ?
+        """, (
+            txt_comissao.get("1.0", "end-1c"),
+            id_expositor
+        ))
+
+        con.commit()
+        con.close()
+
+        messagebox.showinfo(
+            "SGE",
+            "Observações gravadas com sucesso."
+        )    
+    
     def alterar_status(
         self,
         id_expositor,
@@ -537,9 +883,51 @@ class ExpositoresFrame(ttk.Frame):
         janela,
         txt_comissao
     ):
-        
+
         con = self.conectar()
         cur = con.cursor()
+
+        # Obtém a placa do veículo para confirmação
+        cur.execute(
+            "SELECT placa FROM expositores WHERE id=?",
+            (id_expositor,)
+        )
+
+        resultado = cur.fetchone()
+        placa = resultado[0] if resultado else ""
+
+        if status == "APROVADO":
+
+            pergunta = (
+                f"Confirma a APROVAÇÃO do veículo\n\n"
+                f"{placa}\n\n"
+                f"Esta operação poderá ser revertida posteriormente."
+            )
+
+        elif status == "REPROVADO":
+
+            pergunta = (
+                f"Confirma a REPROVAÇÃO do veículo\n\n"
+                f"{placa}\n\n"
+                f"Esta operação poderá ser revertida posteriormente."
+            )
+
+        elif status == "DUPLICADO":
+
+            pergunta = (
+                f"Confirma que esta inscrição é DUPLICADA?\n\n"
+                f"{placa}\n\n"
+                f"Ela será retirada dos relatórios,\n"
+                f"dashboards, comunicação e credenciamento,\n"
+                f"permanecendo apenas para histórico."
+            )
+
+        if not messagebox.askyesno(
+            "Confirmar avaliação",
+            pergunta,
+        ):
+            con.close()
+            return
 
         cur.execute("""
             UPDATE expositores
@@ -558,13 +946,8 @@ class ExpositoresFrame(ttk.Frame):
 
         self.carregar_lista()
 
-        if self.app:
+        if self.app and hasattr(self.app, "atualizar_status"):
             self.app.atualizar_status()
-
-        messagebox.showinfo(
-            "SGE",
-            f"Expositor {status}."
-        )
 
         janela.destroy()
 
@@ -609,15 +992,3 @@ class ExpositoresFrame(ttk.Frame):
                 "SGE",
                 "Função em desenvolvimento."
             )
-
-
-
-if __name__ == "__main__":
-
-    root = tk.Tk()
-    root.title("Expositores")
-    root.state("zoomed")
-
-    ExpositoresFrame(root)
-
-    root.mainloop()

@@ -2,13 +2,16 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import sqlite3
 
-DB = "sge.db"
+from database import conectar as conectar_banco
+
 
 
 class CredenciamentoFrame(ttk.Frame):
 
-    def __init__(self, master):
+    def __init__(self, master, app=None):
         super().__init__(master)
+
+        self.app = app
 
         self.pack(fill="both", expand=True)
 
@@ -19,7 +22,7 @@ class CredenciamentoFrame(ttk.Frame):
     # ---------------------------------------------------------
 
     def conectar(self):
-        return sqlite3.connect(DB)
+        return conectar_banco()
 
     # ---------------------------------------------------------
 
@@ -212,14 +215,3 @@ class CredenciamentoFrame(ttk.Frame):
         self.lbl_status.config(text="Status:")
 
         self.btn_credenciar.config(state="disabled")
-
-
-if __name__ == "__main__":
-
-    root = tk.Tk()
-    root.title("Credenciamento")
-    root.geometry("600x320")
-
-    CredenciamentoFrame(root)
-
-    root.mainloop()

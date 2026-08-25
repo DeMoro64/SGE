@@ -8,13 +8,20 @@ from tkinter import ttk
 
 from database import (
     criar_banco,
+    corrigir_observacoes_comissao,
 
     contar_pendentes,
     contar_reprovados,
     contar_comunicacoes_pendentes,
+    contar_comunicacoes_enviadas,
+
+    buscar_dados_reenvio,
+    registrar_reenvio_comunicacao,
+
     contar_lista_branca,
     contar_aprovados_comissao,
     listar_comunicacoes_pendentes,
+    listar_comunicacoes,
 
     veiculos_inscritos,
     veiculos_cbhc,
@@ -42,12 +49,36 @@ from database import (
 )
 
 from importador import importar_csv
+
 from telas.expositores import ExpositoresFrame
 from telas.credenciamento import CredenciamentoFrame
 from telas.relatorios import RelatoriosFrame
 
+from comunicacao.envio import enviar_email
+from comunicacao.modelos import (
+    corpo_aprovacao,
+    corpo_reprovacao,
+    gerar_assunto,
+)
+
+from comunicacao.qrcode import (
+    gerar_qrcode,
+    salvar_qrcode,
+    gerar_cracha,
+)
+
+from database import (
+    marcar_comunicacao_enviada,
+    marcar_erro_comunicacao,
+)
+
+from progresso import JanelaProgresso
+
+from datetime import datetime
 
 criar_banco()
+
+corrigir_observacoes_comissao()
 
 
 class SGE(tk.Tk):
@@ -92,13 +123,17 @@ class SGE(tk.Tk):
 
         self.criar_botao("Inscrições", self.expositores)
         self.criar_botao("Credenciamento", self.credenciamento)
+        self.criar_botao("Comunicação", self.comunicacoes)
         self.criar_botao("Relatórios", self.relatorios)
 
         self.separador()
 
-        self.criar_botao("Comunicação", self.comunicacoes)
         self.criar_botao("Importar Inscrições", self.importar)
+        self.criar_botao("Atualizar Membros CBHC", self.atualizar_membros)
         self.criar_botao("Aplicar Lista Branca", self.lista_branca)
+
+        self.separador()
+
         self.criar_botao("Configurações", self.configuracoes)
 
         self.separador()
@@ -481,32 +516,287 @@ class SGE(tk.Tk):
                 font=("Segoe UI",10,"bold")
             ).pack(side="right")
 
+    def reenviar_comunicacao(self, id_expositor):
+
+        dados = buscar_dados_reenvio(id_expositor)
+
+        if not dados:
+            messagebox.showerror(
+                "Reenviar comunicação",
+                "Não foi possível localizar os dados da inscrição."
+            )
+            return
+
+        nome = dados["nome"] or ""
+        email = dados["email_normalizado"] or ""
+        placa = dados["placa_normalizada"] or ""
+        fabricante = dados["fabricante"] or ""
+        modelo = dados["modelo"] or ""
+        ano = dados["ano"] or ""
+        status = dados["status"] or ""
+
+        if not email:
+            messagebox.showerror(
+                "Reenviar comunicação",
+                "A inscrição não possui um e-mail válido."
+            )
+            return
+
+        assunto = gerar_assunto(status)
+
+        if status == "APROVADO":
+
+            qr = salvar_qrcode(id_expositor)
+
+            html = corpo_aprovacao(
+                nome,
+                placa,
+                fabricante,
+                modelo,
+                ano,
+            )
+
+            ok, erro = enviar_email(
+                email,
+                assunto,
+                html,
+                imagens_inline=[
+                    {
+                        "arquivo": qr,
+                        "cid": "qrcode"
+                    }
+                ]
+            )
+
+        else:
+
+            html = corpo_reprovacao(
+                nome,
+                placa,
+                fabricante,
+                modelo,
+                ano,
+            )
+
+            ok, erro = enviar_email(
+                email,
+                assunto,
+                html,
+            )
+
+        if ok:
+
+            tipo = (
+                "APROVAÇÃO"
+                if status == "APROVADO"
+                else "REPROVAÇÃO"
+            )
+
+            registrar_reenvio_comunicacao(
+                id_expositor,
+                email,
+                tipo
+            )
+
+            messagebox.showinfo(
+                "Reenviar comunicação",
+                "Comunicação reenviada com sucesso."
+            )
+
+            self.comunicacoes()
+
+        else:
+
+            registrar_reenvio_comunicacao(
+                id_expositor,
+                email,
+                (
+                    "APROVAÇÃO"
+                    if status == "APROVADO"
+                    else "REPROVAÇÃO"
+                ),
+                resultado="ERRO",
+                erro=erro
+            )
+
+            messagebox.showerror(
+                "Reenviar comunicação",
+                f"Não foi possível reenviar a comunicação.\n\n{erro}"
+            )
+
     # ======================================================
 
+    def enviar_comunicacoes(self):
+
+        pendentes = listar_comunicacoes_pendentes()
+        
+        if not pendentes:
+            messagebox.showinfo(
+                "Comunicação",
+                "Não existem comunicações pendentes."
+            )
+            return
+
+        progresso = JanelaProgresso(
+            self,
+            "Enviando comunicações..."
+        )
+
+        progresso.definir_total(len(pendentes))
+        
+        
+        enviados = 0
+        erros = 0
+
+        for indice, r in enumerate(pendentes, start=1):
+
+            id_expositor = r[0]
+            placa = r[1]
+            nome = r[2]
+            fabricante = r[3]
+            modelo = r[4]
+            ano = r[5]
+            email = r[6]
+            MODO_TESTE = False
+
+            if MODO_TESTE:
+                email = "hugo.demoro@comandobravo.com"
+
+            status = r[7]
+
+            progresso.atualizar(
+                indice,
+                f"{nome}\n\n{placa}\n\n{indice} de {len(pendentes)}"
+            )
+
+
+
+            assunto = gerar_assunto(status)
+
+            if status == "APROVADO":
+
+                qr = salvar_qrcode(id_expositor)
+
+                html = corpo_aprovacao(
+                    nome,
+                    placa,
+                    fabricante,
+                    modelo,
+                    ano,
+                )
+
+                ok, erro = enviar_email(
+                    email,
+                    assunto,
+                    html,
+                    imagens_inline=[
+                        {
+                            "arquivo": qr,
+                            "cid": "qrcode"
+                        }
+                    ]
+                )
+
+            else:
+
+                html = corpo_reprovacao(
+                    nome,
+                    placa,
+                    fabricante,
+                    modelo,
+                    ano,
+                )
+
+                ok, erro = enviar_email(
+                    email,
+                    assunto,
+                    html,
+                )
+
+            if ok:
+                marcar_comunicacao_enviada(id_expositor)
+                enviados += 1
+
+            else:
+
+                marcar_erro_comunicacao(
+                    id_expositor,
+                    erro,
+                )
+
+                erros += 1    
+
+        progresso.fechar()
+
+        if erros == 0:
+
+
+            messagebox.showinfo(
+                "Comunicação",
+                f"Comunicação concluída.\n\n"
+                f"Todas as {enviados} comunicações foram enviadas com sucesso."
+            )
+
+        else:
+
+
+            messagebox.showwarning(
+                "Comunicação",
+                f"Comunicação concluída.\n\n"
+                f"Enviados: {enviados}\n"
+                f"Erros: {erros}\n\n"
+                f"Consulte a tela Inscrições. Os registros com falha estarão identificados com o símbolo ⚠ na coluna E-mail."
+            )
+
+        self.comunicacoes()    
+
     def comunicacoes(self):
+
         self.limpar_area()
 
-        frame = tk.Frame(self.area, bg="#F4F4F4")
-        frame.pack(fill="both", expand=True, padx=20, pady=20)
+        frame = tk.Frame(
+            self.area,
+            bg="#F4F4F4"
+        )
+
+        frame.pack(
+            fill="both",
+            expand=True,
+            padx=20,
+            pady=20
+        )
 
         tk.Label(
             frame,
-            text="COMUNICAÇÕES PENDENTES",
+            text="COMUNICAÇÕES",
             font=("Segoe UI", 20, "bold"),
             bg="#F4F4F4",
             anchor="w",
             justify="left"
-        ).pack(fill="x", pady=(0,5))
-                
+        ).pack(
+            fill="x",
+            pady=(0, 5)
+        )
+
         tk.Label(
             frame,
-            text=f"Pendentes: {contar_comunicacoes_pendentes()}",
-            font=("Segoe UI",14),
+            text=(
+                f"Pendentes: {contar_comunicacoes_pendentes()}    "
+                f"Enviadas: {contar_comunicacoes_enviadas()}"
+            ),
+            font=("Segoe UI", 14),
             bg="#F4F4F4",
             anchor="w",
             justify="left"
-        ).pack(fill="x", pady=(0,10))
+        ).pack(
+            fill="x",
+            pady=(0, 10)
+        )
         
+        # ======================================================
+        # Lista de comunicações
+        # ======================================================
+
         colunas = (
             "placa",
             "nome",
@@ -514,10 +804,15 @@ class SGE(tk.Tk):
             "fabricante",
             "modelo",
             "ano",
-            "status"
+            "data_hora",
+            "status",
+            "reenviar"
         )
 
-        frame_lista = tk.Frame(frame, bg="#F4F4F4")
+        frame_lista = tk.Frame(
+            frame,
+            bg="#F4F4F4"
+        )
 
         frame_lista.pack(
             fill="both",
@@ -534,16 +829,35 @@ class SGE(tk.Tk):
             height=16
         )
 
+        scrollbar = ttk.Scrollbar(
+            frame_lista,
+            orient="vertical",
+            command=tv.yview
+        )
+
+        tv.configure(
+            yscrollcommand=scrollbar.set
+        )
+
+        # ======================================================
+        # Cabeçalhos
+        # ======================================================
+
         tv.heading("placa", text="Placa", anchor="w")
         tv.heading("nome", text="Expositor", anchor="w")
         tv.heading("resultado", text="Res.", anchor="center")
         tv.heading("fabricante", text="Fabricante", anchor="w")
         tv.heading("modelo", text="Modelo", anchor="w")
         tv.heading("ano", text="Ano", anchor="w")
+        tv.heading("data_hora", text="Data/Hora", anchor="center")
         tv.heading("status", text="Status", anchor="w")
-        
-        tv.column("placa", width=90, anchor="w")
+        tv.heading("reenviar", text="Reenviar", anchor="center")
 
+        # ======================================================
+        # Larguras
+        # ======================================================
+
+        tv.column("placa", width=90, anchor="w")
         tv.column("nome", width=180, anchor="w")
 
         tv.column(
@@ -554,49 +868,267 @@ class SGE(tk.Tk):
         )
 
         tv.column("fabricante", width=100, anchor="w")
-
         tv.column("modelo", width=180, anchor="w")
-
         tv.column("ano", width=60, anchor="w")
 
-        tv.column("status", width=80, anchor="w")
-
-        tv.pack(fill="both", expand=True, pady=10)
-
-        tv.pack(
-            fill="both",
-            expand=True,
-            pady=(0,10)
+        tv.column(
+            "data_hora",
+            width=145,
+            anchor="center"
         )
 
+        tv.column(
+            "status",
+            width=80,
+            anchor="w"
+        )
 
-        for i, r in enumerate(listar_comunicacoes_pendentes()):
+        tv.column(
+            "reenviar",
+            width=85,
+            anchor="center"
+        )
 
-            tag = "par" if i % 2 == 0 else "impar"
+        tv.pack(
+            side="left",
+            fill="both",
+            expand=True,
+            pady=(0, 10)
+        )
 
+        scrollbar.pack(
+            side="right",
+            fill="y",
+            pady=(0, 10)
+        )
 
-            # Compatível com tuple ou sqlite.Row
-            placa = r[0]
-            nome = r[1]
-            fabricante = r[2]
-            modelo = r[3]
-            ano = r[4]
+        # ======================================================
+        # Aparência da ação "Reenviar"
+        # ======================================================
 
-            tv.insert(
-                "",
-                "end",
-                values=(
+        tv.tag_configure(
+            "reenviar",
+            foreground="blue",
+            font=("Segoe UI", 9, "italic")
+        )
+
+        # ======================================================
+        # Labels "Reenviar"
+        #
+        # O Treeview não permite estilizar uma célula isolada.
+        # Por isso criamos um Label sobre a célula.
+        # ======================================================
+
+        labels_reenviar = []
+
+        fonte_reenviar = (
+            "Segoe UI",
+            9,
+            "italic"
+        )
+
+        def reposicionar_reenvios(event=None):
+
+            for item_id, label in labels_reenviar:
+
+                bbox = tv.bbox(
+                    item_id,
+                    "#9"
+                )
+
+                if not bbox:
+                    label.place_forget()
+                    continue
+
+                x, y, largura, altura = bbox
+
+                label.place(
+                    x=x,
+                    y=y,
+                    width=largura,
+                    height=altura
+                )
+
+        def reenviar_comunicacao(id_expositor):
+
+            # --------------------------------------------------
+            # A função de reenvio será ligada aqui.
+            # --------------------------------------------------
+
+            self.reenviar_comunicacao(id_expositor)
+
+        # ======================================================
+        # Dados
+        # ======================================================
+
+        for r in listar_comunicacoes():
+
+            placa = r["placa_normalizada"] or ""
+            nome = r["nome"] or ""
+            fabricante = r["fabricante"] or ""
+            modelo = r["modelo"] or ""
+            ano = r["ano"] or ""
+
+            status = r["status"] or ""
+            status_comunicacao = r["status_comunicacao"] or ""
+
+            # --------------------------------------------------
+            # Resultado
+            # --------------------------------------------------
+
+            resultado = (
+                "A"
+                if status == "APROVADO"
+                else "R"
+                if status == "REPROVADO"
+                else ""
+            )
+
+            # --------------------------------------------------
+            # Data/Hora
+            # --------------------------------------------------
+
+            data_hora = r["data_envio"] or ""
+
+            if data_hora:
+
+                try:
+
+                    data_hora = datetime.strptime(
+                        data_hora,
+                        "%Y-%m-%d %H:%M:%S"
+                    ).strftime(
+                        "%d/%m/%Y %H:%M"
+                    )
+
+                except ValueError:
+                    pass
+
+            # --------------------------------------------------
+            # Identificação do histórico
+            # --------------------------------------------------
+
+            historico_id = r["historico_id"]
+
+            # --------------------------------------------------
+            # Status exibido
+            # --------------------------------------------------
+
+            if status_comunicacao == "PENDENTE":
+                status_exibido = "PENDENTE"
+            else:
+                status_exibido = "ENVIADO"
+
+            # --------------------------------------------------
+            # Dados exibidos na linha
+            # --------------------------------------------------
+
+            if historico_id and r["is_reenvio"]:
+
+                valores = (
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    data_hora,
+                    status_exibido,
+                    ""
+                )
+
+            else:
+
+                valores = (
                     placa,
                     nome,
-                    "A",
+                    resultado,
                     fabricante,
                     modelo,
                     ano,
-                    "PENDENTE"
+                    data_hora,
+                    status_exibido,
+                    ""
                 )
+
+            # --------------------------------------------------
+            # Insere a linha
+            # --------------------------------------------------
+
+            item_id = tv.insert(
+                "",
+                "end",
+                values=valores
             )
 
-        frame_botoes = tk.Frame(frame, bg="#F4F4F4")
+            # --------------------------------------------------
+            # Reenviar somente na comunicação principal
+            #
+            # Histórico:
+            #   primeira comunicação = linha-mãe
+            #   demais              = reenvios
+            #
+            # Pendente:
+            #   não possui Reenviar
+            # --------------------------------------------------
+
+            if historico_id and not r["is_reenvio"]:
+
+                label = tk.Label(
+                    tv,
+                    text="Reenviar",
+                    font=fonte_reenviar,
+                    fg="#0066CC",
+                    bg="white",
+                    cursor="hand2"
+                )
+
+                label.bind(
+                    "<Button-1>",
+                    lambda event,
+                        id_expositor=r["id_expositor"]:
+                        reenviar_comunicacao(id_expositor)
+                )
+
+                labels_reenviar.append(
+                    (item_id, label)
+                )
+
+        # ======================================================
+        # Mantém os "Reenviar" alinhados durante a rolagem
+        # ======================================================
+
+        tv.bind(
+            "<Configure>",
+            reposicionar_reenvios
+        )
+
+        tv.bind(
+            "<MouseWheel>",
+            lambda event: tv.after(
+                10,
+                reposicionar_reenvios
+            )
+        )
+
+        tv.bind(
+            "<ButtonRelease-1>",
+            reposicionar_reenvios
+        )
+
+        tv.after(
+            50,
+            reposicionar_reenvios
+        )
+
+        # ======================================================
+        # Botões
+        # ======================================================
+
+        frame_botoes = tk.Frame(
+            frame,
+            bg="#F4F4F4"
+        )
 
         frame_botoes.pack(
             fill="x",
@@ -606,15 +1138,11 @@ class SGE(tk.Tk):
 
         ttk.Button(
             frame_botoes,
-            text="Atualizar",
-            command=self.comunicacoes
-        ).pack(side="left")
-
-        ttk.Button(
-            frame_botoes,
             text="Enviar Pendentes",
-            state="disabled"
-        ).pack(side="right")
+            command=self.enviar_comunicacoes
+        ).pack(
+            side="right"
+        )
 
     def importar(self):
 
@@ -690,11 +1218,20 @@ class SGE(tk.Tk):
             "Módulo em desenvolvimento."
         )
 
+    def atualizar_membros(self):
+
+        from membros import atualizar_membros
+
+        quantidade = atualizar_membros()
+
+        messagebox.showinfo(
+            "Membros CBHC",
+            f"{quantidade} membros sincronizados."
+        )
+
+# ======================================================
 
 if __name__ == "__main__":
 
     app = SGE()
     app.mainloop()
-
-    # ======================================================
-
