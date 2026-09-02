@@ -1,13 +1,16 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 import sqlite3
+import sys
+from pathlib import Path
 
-from database import (
-    conectar as conectar_banco,
-    alterar_placa
-)
+from PIL import Image, ImageTk
+
+from database import conectar as conectar_banco
 
 from utils.normalizacao import normalizar_nome
+
+from utils.normalizacao import normalizar_telefone
 
 from utils.imagens import (
     separar_urls,
@@ -18,6 +21,50 @@ from utils.imagens import (
 
 from telas.visualizador_fotos import VisualizadorFotos
 
+# ============================================================
+# MODO DE EXECUÇÃO
+# ============================================================
+
+# False = comportamento original (SGE Oficial)
+# True  = somente consulta
+MODO_CONSULTA = False
+
+
+def pasta_fotos_consulta():
+    """Retorna a pasta de fotos local da distribuição SGE Consulta."""
+    if getattr(sys, "frozen", False):
+        base = Path(sys.executable).resolve().parent
+    else:
+        base = Path(__file__).resolve().parent.parent
+
+    return base / "fotos"
+
+
+def criar_miniatura_consulta(caminho, tamanho=(320, 220)):
+    """Abre uma foto JPEG já preparada, sem download ou conversão."""
+    try:
+        caminho = Path(caminho)
+
+        if not caminho.exists():
+            return None
+
+        imagem = Image.open(caminho)
+        imagem.thumbnail(tamanho)
+
+        foto = ImageTk.PhotoImage(imagem)
+        foto._pil_image = imagem
+
+        return foto
+
+    except Exception as erro:
+        print(f"Erro ao criar miniatura da consulta: {erro}")
+        return None
+
+
+def configurar_modo_consulta(consulta=True):
+    """Ativa/desativa o modo Consulta desta tela."""
+    global MODO_CONSULTA
+    MODO_CONSULTA = bool(consulta)
 
 
 class ExpositoresFrame(ttk.Frame):
@@ -26,7 +73,10 @@ class ExpositoresFrame(ttk.Frame):
         super().__init__(master)
 
         self.app = app
-
+        self.modo_consulta = (
+            getattr(app, "MODO_EXECUCAO", "OFICIAL") == "CONSULTA"
+            or MODO_CONSULTA
+        )
         self.pack(fill="both", expand=True)
 
         self.criar_interface()
@@ -106,8 +156,17 @@ class ExpositoresFrame(ttk.Frame):
             "Placa",
         )
 
+        area_lista = ttk.Frame(self)
+
+        area_lista.pack(
+            fill="both",
+            expand=True,
+            padx=10,
+            pady=(0, 10)
+        )
+
         self.tree = ttk.Treeview(
-            self,
+            area_lista,
             columns=colunas,
             show="headings"
         )
@@ -141,7 +200,26 @@ class ExpositoresFrame(ttk.Frame):
             background="#FFEBEE"
         )
     
-        self.tree.pack(fill="both", expand=True, padx=10, pady=(0, 10))
+        barra_rolagem = ttk.Scrollbar(
+            area_lista,
+            orient="vertical",
+            command=self.tree.yview
+        )
+
+        self.tree.configure(
+            yscrollcommand=barra_rolagem.set
+        )
+
+        self.tree.pack(
+            side="left",
+            fill="both",
+            expand=True
+        )
+
+        barra_rolagem.pack(
+            side="right",
+            fill="y"
+        )
 
         self.tree.bind("<Double-1>", self.abrir_ficha)
 
@@ -384,10 +462,38 @@ class ExpositoresFrame(ttk.Frame):
         # DADOS
         # ==========================================================
 
+        telefone = dados["telefone"] or ""
+
+        telefone = "".join(
+            c for c in str(telefone)
+            if c.isdigit()
+        )
+
+        # Remove o código do Brasil quando presente
+        if telefone.startswith("55") and len(telefone) in (12, 13):
+            telefone = telefone[2:]
+
+        if len(telefone) == 11:
+            telefone_formatado = (
+                f"({telefone[:2]}) "
+                f"{telefone[2:7]}-{telefone[7:]}"
+            )
+
+        elif len(telefone) == 10:
+            telefone_formatado = (
+                f"({telefone[:2]}) "
+                f"{telefone[2:6]}-{telefone[6:]}"
+            )
+
+        else:
+            telefone_formatado = telefone
+
         campos = [
 
             ("Nome", dados[2]),
             ("Apelido", dados["apelido"]),
+            ("WhatsApp", telefone_formatado),
+            ("E-mail", dados["email"]),
             ("Cidade", dados[5]),
             ("Estado", dados[6]),
             ("Fabricante", dados[7]),
@@ -435,7 +541,6 @@ class ExpositoresFrame(ttk.Frame):
             linha += 1
 
             if titulo in (
-                "Apelido",
                 "Estado",
                 "Placa",
                 "Status",
@@ -567,7 +672,7 @@ class ExpositoresFrame(ttk.Frame):
         txt_comissao = tk.Text(
             frame_dados,
             width=34,
-            height=5
+            height=3
         )
 
         txt_comissao.grid(
@@ -583,7 +688,10 @@ class ExpositoresFrame(ttk.Frame):
 
         txt_comissao.insert("1.0", valor)
 
-        txt_comissao.focus_set()
+        if self.modo_consulta:
+            txt_comissao.configure(state="disabled")
+        else:
+            txt_comissao.focus_set()
         
         # ==========================================================
         # ÁREA DAS FOTOS
@@ -616,11 +724,34 @@ class ExpositoresFrame(ttk.Frame):
 
             if indice < len(urls):
 
-                destino = nome_arquivo(dados[0], indice + 1)
+                nome_foto = nome_arquivo(
+                    dados[0],
+                    indice + 1
+                )
 
-                baixar_imagem(urls[indice], destino)
+                if self.modo_consulta:
 
-                miniatura = criar_miniatura(destino)
+                    destino = (
+                        pasta_fotos_consulta()
+                        / nome_foto.name
+                    )
+
+                    miniatura = criar_miniatura_consulta(
+                        destino
+                    )
+
+                else:
+
+                    destino = nome_foto
+
+                    baixar_imagem(
+                        urls[indice],
+                        destino
+                    )
+
+                    miniatura = criar_miniatura(
+                        destino
+                    )
 
                 if miniatura:
 
@@ -639,7 +770,14 @@ class ExpositoresFrame(ttk.Frame):
                         "<Button-1>",
                         lambda e, indice=indice: VisualizadorFotos(
                             janela,
-                            [nome_arquivo(dados[0], i + 1) for i in range(len(urls))],
+                            [
+                        (
+                            pasta_fotos_consulta() / nome_arquivo(dados[0], i + 1).name
+                            if self.modo_consulta
+                            else nome_arquivo(dados[0], i + 1)
+                        )
+                        for i in range(len(urls))
+                    ],
                             indice
                         )
                     )
@@ -690,7 +828,7 @@ class ExpositoresFrame(ttk.Frame):
         # BOTÃO SALVAR OBSERVAÇÕES
         # ----------------------------------------------------------
 
-        tk.Button(
+        botao_salvar_observacoes = tk.Button(
             botoes,
             text="Salvar Observações",
             command=lambda: self.salvar_observacoes(
@@ -698,7 +836,9 @@ class ExpositoresFrame(ttk.Frame):
                 txt_comissao
             ),
             width=16
-        ).pack(
+        )
+
+        botao_salvar_observacoes.pack(
             side="right",
             padx=10
         )
@@ -769,6 +909,24 @@ class ExpositoresFrame(ttk.Frame):
             side="right",
             padx=10
         )
+
+        # ----------------------------------------------------------
+        # MODO CONSULTA
+        # ----------------------------------------------------------
+
+        if self.modo_consulta:
+            botao_salvar_observacoes.config(state=tk.DISABLED)
+            botao_reprovar.config(
+                state=tk.DISABLED,
+                bg="#EF9A9A",
+                fg="#666666"
+            )
+            botao_duplicada.config(state=tk.DISABLED)
+            botao_aprovar.config(
+                state=tk.DISABLED,
+                bg="#A5D6A7",
+                fg="#666666"
+            )
 
         # ----------------------------------------------------------
         # CONTROLE DO STATUS ATUAL
@@ -851,10 +1009,16 @@ class ExpositoresFrame(ttk.Frame):
                 side="left",
                 padx=10
             )
+
+            if self.modo_consulta:
+                botao_habilitar.config(state=tk.DISABLED)
             
     # ------------------------------------------------------------------
 
     def salvar_observacoes(self, id_expositor, txt_comissao):
+
+        if self.modo_consulta:
+            return
 
         con = self.conectar()
         cur = con.cursor()
@@ -883,6 +1047,9 @@ class ExpositoresFrame(ttk.Frame):
         janela,
         txt_comissao
     ):
+
+        if self.modo_consulta:
+            return
 
         con = self.conectar()
         cur = con.cursor()

@@ -1,4 +1,5 @@
 from pathlib import Path
+import sys
 import os
 import requests
 import tkinter as tk
@@ -22,20 +23,32 @@ from tkinter import messagebox
 
 register_heif_opener()
 
+
 # ============================================================
 # PASTAS
 # ============================================================
 
-import sys
-
 if getattr(sys, "frozen", False):
+    # No executável principal:
+    # SGE.exe fica em dist\\SGE, mas os dados operacionais
+    # permanecem na raiz do projeto.
+    #
+    # C:\\Users\\demor\\Documents\\SGE\\dist\\SGE\\SGE.exe
+    #                         ^       ^       ^
+    #                         parent  parent  parent
+    #                         dist    SGE     projeto
+    #
+    # Assim, SGE.exe e main.py usam a mesma pasta de fotos.
     BASE_DIR = Path(sys.executable).resolve().parent.parent.parent
 else:
+    # No código-fonte: utils\\imagens.py -> raiz do projeto.
     BASE_DIR = Path(__file__).resolve().parent.parent
+
 
 PASTA_FOTOS = BASE_DIR / "fotos"
 
-PASTA_FOTOS.mkdir(parents=True, exist_ok=True)
+PASTA_FOTOS.mkdir(exist_ok=True)
+
 
 # ============================================================
 # UTILIDADES
@@ -249,15 +262,11 @@ def criar_miniatura(
 
     try:
 
-        # ----------------------------------------------------
-        # Garante que a imagem esteja em JPEG antes de abrir.
-        # ----------------------------------------------------
+        # As fotos já chegam tratadas pelo fluxo de entrada.
+        # Aqui apenas carregamos o arquivo pronto.
+        caminho = Path(caminho)
 
-        caminho = garantir_jpeg(
-            caminho
-        )
-
-        if not caminho:
+        if not caminho.exists():
             return None
 
         imagem = Image.open(
@@ -296,15 +305,12 @@ def criar_miniatura(
 
 def abrir_imagem(caminho):
 
-    # --------------------------------------------------------
-    # Garante que HEIC/HEIF seja convertido antes da abertura.
-    # --------------------------------------------------------
+    # A foto já deve estar tratada no momento da entrada.
+    # Aqui apenas abrimos o arquivo pronto.
 
-    caminho = garantir_jpeg(
-        caminho
-    )
+    caminho = Path(caminho)
 
-    if not caminho:
+    if not caminho.exists():
         return
 
     try:

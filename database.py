@@ -4,12 +4,30 @@ from pathlib import Path
 import sys
 
 if getattr(sys, "frozen", False):
-    BASE_DIR = Path(sys.executable).resolve().parent.parent.parent
+
+    # Executável:
+    # SGE\dist\SGE\sge.exe
+    #
+    # Precisamos voltar:
+    # SGE\sge.exe      -> parent
+    # SGE\dist         -> parents[1]
+    # SGE              -> parents[2]
+
+    BASE_DIR = Path(sys.executable).resolve().parents[2]
+
 else:
+
+    # Código-fonte:
+    # database.py já está diretamente na raiz do projeto SGE.
+
     BASE_DIR = Path(__file__).resolve().parent
 
 PASTA_DADOS = BASE_DIR / "dados"
-PASTA_DADOS.mkdir(parents=True, exist_ok=True)
+
+PASTA_DADOS.mkdir(
+    parents=True,
+    exist_ok=True
+)
 
 DB = PASTA_DADOS / "sge.db"
 
@@ -629,28 +647,6 @@ def buscar_ficha_expositor(telefone_normalizado):
             "autoriza_contato_futuro": expositor["autoriza_contato_futuro"],
             "veiculos": veiculos,
         }
-
-def alterar_placa(id_expositor, nova_placa):
-
-    nova_placa = normalizar_placa(nova_placa)
-
-    if not nova_placa:
-        return False
-
-    with conectar() as conexao:
-
-        conexao.execute("""
-            UPDATE expositores
-            SET placa_normalizada = ?
-            WHERE id = ?
-        """, (
-            nova_placa,
-            id_expositor
-        ))
-
-        conexao.commit()
-
-    return True
 
 def alterar_placa(id_expositor, nova_placa):
 

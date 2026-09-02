@@ -10,6 +10,19 @@ from database import (
     conectar as conectar_banco
 )
 
+# =====================================================
+# MODO DE EXECUÇÃO
+# =====================================================
+# False = SGE Oficial
+# True  = SGE Consulta
+MODO_CONSULTA = False
+
+def configurar_modo_consulta(consulta=True):
+    """Ativa/desativa as ações de alteração da ficha."""
+    global MODO_CONSULTA
+    MODO_CONSULTA = bool(consulta)
+
+
 class CadastroExpositor(tk.Toplevel):
 
     def __init__(self, master, telefone_normalizado):
@@ -23,6 +36,16 @@ class CadastroExpositor(tk.Toplevel):
 
         self.grab_set()
 
+        self.bind(
+            "<Escape>",
+            lambda event: self.fechar()
+        )
+
+        self.protocol(
+            "WM_DELETE_WINDOW",
+            self.fechar
+        )
+
         self.criar_interface()
 
         self.carregar_dados()
@@ -32,6 +55,10 @@ class CadastroExpositor(tk.Toplevel):
     def conectar(self):
 
         return conectar_banco()
+
+    def fechar(self):
+
+        self.destroy()
 
     # =====================================================
 
@@ -379,7 +406,8 @@ class CadastroExpositor(tk.Toplevel):
         ttk.Button(
             botoes,
             text="Alterar e-mail",
-            command=self.alterar_email
+            command=self.alterar_email,
+            state="disabled" if MODO_CONSULTA else "normal"
         ).pack(
             side="right",
             padx=10
@@ -388,7 +416,8 @@ class CadastroExpositor(tk.Toplevel):
         ttk.Button(
             botoes,
             text="Alterar placa",
-            command=self.alterar_placa
+            command=self.alterar_placa,
+            state="disabled" if MODO_CONSULTA else "normal"
         ).pack(
             side="right",
             padx=10

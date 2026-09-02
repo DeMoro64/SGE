@@ -81,29 +81,14 @@ class VisualizadorFotos(tk.Toplevel):
             text="◀"
         )
 
-        self.bt_anterior.pack(
-            side="left",
-            padx=10
-        )
-
         self.lbl_contador = ttk.Label(
             barra,
             text="Foto"
         )
 
-        self.lbl_contador.pack(
-            side="left",
-            expand=True
-        )
-
         self.bt_proximo = ttk.Button(
             barra,
             text="▶"
-        )
-
-        self.bt_proximo.pack(
-            side="right",
-            padx=10
         )
 
         self.bt_fechar = ttk.Button(
@@ -112,11 +97,33 @@ class VisualizadorFotos(tk.Toplevel):
             command=self.fechar
         )
 
+        # ==========================================================
+        # POSICIONAMENTO DOS CONTROLES
+        # ==========================================================
+
+        # Botão Fechar fica na extremidade direita
         self.bt_fechar.pack(
             side="right",
             pady=2
         )
 
+        # As duas setas ficam juntas, à esquerda do Fechar
+        self.bt_proximo.pack(
+            side="right",
+            padx=(4, 4)
+        )
+
+        self.bt_anterior.pack(
+            side="right",
+            padx=(4, 4)
+        )
+
+        # Contador ocupa o espaço central
+        self.lbl_contador.pack(
+            side="left",
+            expand=True
+        )
+        
         # ==========================================================
         # EVENTOS
         # ==========================================================

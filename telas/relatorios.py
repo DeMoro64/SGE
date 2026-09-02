@@ -11,7 +11,25 @@ from telas.cadastro_expositor import CadastroExpositor
 from utils.normalizacao import normalizar_nome
 
 
+# SGE Consulta: somente leitura para ações que alteram a base.
+MODO_CONSULTA = False
 
+
+
+
+
+def configurar_modo_consulta(consulta=True):
+    """Ativa/desativa o modo Consulta dos Relatórios e da ficha."""
+    global MODO_CONSULTA
+    MODO_CONSULTA = bool(consulta)
+
+    # A ficha do expositor é aberta a partir dos Relatórios.
+    # Propagamos o mesmo modo para impedir alterações de e-mail/placa.
+    try:
+        from telas.cadastro_expositor import configurar_modo_consulta as configurar_ficha
+        configurar_ficha(consulta)
+    except ImportError:
+        pass
 
 class RelatoriosFrame(ttk.Frame):
 
@@ -48,11 +66,18 @@ class RelatoriosFrame(ttk.Frame):
 
     def limpar_pesquisa_ao_fechar_ficha(self, event=None):
 
+        # Retorna ao Relatório Geral completo
         self.pesquisa.set("")
+        self.tipo_relatorio.set("Geral")
+        self.filtro.set("TODOS")
+
+        # Recarrega a tela pelo fluxo normal do relatório
+        self.carregar()
 
         if self.txt_pesquisa.winfo_exists():
             self.txt_pesquisa.focus_set()
-
+            
+        self.carregar_geral()
     # =========================================================
     # Interface
     # =========================================================
@@ -85,7 +110,6 @@ class RelatoriosFrame(ttk.Frame):
                 "Múltiplos Veículos",
                 "Inscrições Comando Bravo",
                 "Associados CBHC sem Inscrição",
-                "Expositor",
                 "Veículos Aprovados por Décadas",
                 "Expositores Aprovados"
             ),
@@ -432,7 +456,6 @@ class RelatoriosFrame(ttk.Frame):
             "Veículos Aprovados por Décadas",
             "Inscrições Comando Bravo",
             "Associados CBHC sem Inscrição",
-            "Expositor",
             "Expositores Aprovados",
         ):
 
@@ -541,35 +564,6 @@ class RelatoriosFrame(ttk.Frame):
                     }
                 )
 
-            elif tipo == "Expositor":
-
-                self.configurar_tabela(
-                    (
-                        "Nome",
-                        "Apelido",
-                        "Cidade",
-                        "Clube",
-                        "Fabricante",
-                        "Modelo",
-                        "Ano",
-                        "Placa",
-                        "Status",
-                        "Credenciado",
-                    ),
-                    {
-                        "Nome": 220,
-                        "Apelido": 110,
-                        "Cidade": 100,
-                        "Clube": 180,
-                        "Fabricante": 100,
-                        "Modelo": 130,
-                        "Ano": 45,
-                        "Placa": 65,
-                        "Status": 75,
-                        "Credenciado": 80,
-                    }
-                )
-
             elif tipo == "Associados CBHC sem Inscrição":
 
                 self.configurar_tabela(
@@ -622,9 +616,6 @@ class RelatoriosFrame(ttk.Frame):
 
         elif tipo == "Associados CBHC sem Inscrição":
             self.carregar_sem_inscricao_cbhc()
-
-        elif tipo == "Expositor":
-            self.abrir_pesquisa_expositor()
 
         elif tipo == "Veículos Aprovados por Décadas":
             self.carregar_veiculos_decadas()
@@ -915,6 +906,10 @@ class RelatoriosFrame(ttk.Frame):
 
     def carregar_geral(self):
 
+        # Limpa as linhas atuais antes de reconstruir o relatório
+        for item in self.tabela.get_children():
+            self.tabela.delete(item)
+
         con = self.conectar()
         cur = con.cursor()
 
@@ -1088,9 +1083,15 @@ class RelatoriosFrame(ttk.Frame):
         if not telefone:
             return
 
-        CadastroExpositor(
+        ficha = CadastroExpositor(
             self,
             telefone
+        )
+
+        ficha.bind(
+            "<Destroy>",
+            self.limpar_pesquisa_ao_fechar_ficha,
+            add="+"
         )
 
     # =========================================================
@@ -1703,96 +1704,6 @@ class RelatoriosFrame(ttk.Frame):
 
         con.close()
 
-    def abrir_pesquisa_expositor(self):
-
-        janela = tk.Toplevel(self)
-
-        janela.title("Ficha do Expositor")
-        janela.geometry("520x190")
-
-        janela.transient(self)
-        janela.grab_set()
-
-        ttk.Label(
-            janela,
-            text="Pesquisar expositor:",
-            font=("Segoe UI", 10, "bold")
-        ).pack(
-            anchor="w",
-            padx=20,
-            pady=(20, 6)
-        )
-
-        entrada = ttk.Entry(
-            janela,
-            width=55
-        )
-
-        entrada.pack(
-            fill="x",
-            padx=20
-        )
-
-        ttk.Label(
-            janela,
-            text="Nome, apelido, telefone, e-mail ou placa",
-            foreground="#666666"
-        ).pack(
-            anchor="w",
-            padx=20,
-            pady=(4, 12)
-        )
-
-        frame_botoes = ttk.Frame(janela)
-        frame_botoes.pack(
-            fill="x",
-            padx=20
-        )
-
-        def pesquisar():
-
-            texto = entrada.get().strip()
-
-            if not texto:
-                messagebox.showwarning(
-                    "Ficha do Expositor",
-                    "Digite um termo para pesquisar.",
-                    parent=janela
-                )
-                entrada.focus_set()
-                return
-
-            # Coloca o texto na pesquisa principal
-            self.pesquisa.set(texto)
-
-            janela.destroy()
-
-            self.carregar_expositor()
-
-        ttk.Button(
-            frame_botoes,
-            text="Pesquisar",
-            command=pesquisar
-        ).pack(
-            side="right"
-        )
-
-        ttk.Button(
-            frame_botoes,
-            text="Fechar",
-            command=janela.destroy
-        ).pack(
-            side="right",
-            padx=(0, 8)
-        )
-
-        entrada.bind(
-            "<Return>",
-            lambda event: pesquisar()
-        )
-
-        entrada.focus_set()
-
     def carregar_expositor(self):
 
         texto = self.pesquisa.get().strip()
@@ -2249,15 +2160,17 @@ class RelatoriosFrame(ttk.Frame):
             pady=10
         )
 
-        ttk.Button(
+        self.btn_marcar_duplicado = ttk.Button(
             frame_botoes,
             text="Marcar como DUPLICADO",
             command=lambda: self.marcar_duplicado_historico(
                 tabela,
                 placa
-            )
-        
-        ).pack(
+            ),
+            state="disabled" if MODO_CONSULTA else "normal"
+        )
+
+        self.btn_marcar_duplicado.pack(
             side="right"
         )
 

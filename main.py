@@ -1,5 +1,12 @@
 from tkinter import messagebox
 
+import json
+import shutil
+import subprocess
+import sys
+import threading
+from pathlib import Path
+
 from lista_branca import ler_lista_branca
 from database import aplicar_lista_branca
 
@@ -131,6 +138,10 @@ class SGE(tk.Tk):
         self.criar_botao("Importar Inscrições", self.importar)
         self.criar_botao("Atualizar Membros CBHC", self.atualizar_membros)
         self.criar_botao("Aplicar Lista Branca", self.lista_branca)
+        self.btn_gerar_consulta = self.criar_botao(
+            "Gerar SGE Consulta",
+            self.gerar_sge_consulta
+        )
 
         self.separador()
 
@@ -147,15 +158,19 @@ class SGE(tk.Tk):
 
     def criar_botao(self, texto, comando):
 
-        ttk.Button(
+        botao = ttk.Button(
             self.menu,
             text=texto,
             command=comando
-        ).pack(
+        )
+
+        botao.pack(
             fill="x",
             padx=15,
             pady=4
         )
+
+        return botao
 
     # ======================================================
 
@@ -375,7 +390,7 @@ class SGE(tk.Tk):
 
         frame = tk.LabelFrame(
             parent,
-            text="ÚLTIMA IMPORTAÇÃO",
+            text="INFORMAÇÕES",
             bg="white",
             font=("Segoe UI", 11, "bold"),
             padx=15,
@@ -394,26 +409,343 @@ class SGE(tk.Tk):
             data = "Nenhuma importação realizada"
             arquivo = "-"
 
-        if data:
+        linha_importacao = tk.Frame(
+            frame,
+            bg="white"
+        )
 
-            texto = f"{data}h - {arquivo}"
-
-        else:
-
-            texto = "Nenhuma importação realizada."
+        linha_importacao.pack(
+            anchor="w",
+            fill="x",
+            padx=12,
+            pady=(6, 2)
+        )
 
         tk.Label(
-            frame,
-            text=texto,
+            linha_importacao,
+            text="Última importação de inscrições:",
+            bg="white",
+            fg="#333333",
+            font=("Segoe UI", 10, "bold")
+        ).pack(side="left")
+
+        tk.Label(
+            linha_importacao,
+            text=f" {data}h - {arquivo}",
             bg="white",
             fg="#444444",
             font=("Segoe UI", 10)
-        ).pack(
-            anchor="w",
-            padx=12,
-            pady=(6,8)
+        ).pack(side="left")
+
+        data_geracao, versao = self.obter_ultima_geracao_consulta()
+
+        linha_geracao = tk.Frame(
+            frame,
+            bg="white"
         )
 
+        linha_geracao.pack(
+            anchor="w",
+            fill="x",
+            padx=12,
+            pady=(0, 6)
+        )
+
+        tk.Label(
+            linha_geracao,
+            text="Última geração do SGE Consulta:",
+            bg="white",
+            fg="#333333",
+            font=("Segoe UI", 10, "bold")
+        ).pack(side="left")
+
+        if data_geracao:
+            texto_geracao = (
+                f" {data_geracao} | Versão gerada: v{versao}"
+            )
+        else:
+            texto_geracao = (
+                " - | Versão gerada: -"
+            )
+
+        tk.Label(
+            linha_geracao,
+            text=texto_geracao,
+            bg="white",
+            fg="#666666",
+            font=("Segoe UI", 9)
+        ).pack(side="left")
+
+    # ======================================================
+    # CONTROLE DO SGE CONSULTA
+    # ======================================================
+
+    def localizar_base_sge(self):
+
+        candidatos = []
+
+        try:
+            candidatos.append(Path(__file__).resolve().parent)
+        except Exception:
+            pass
+
+        try:
+            executavel = Path(sys.executable).resolve()
+            candidatos.extend([
+                executavel.parent,
+                executavel.parent.parent,
+                executavel.parent.parent.parent,
+            ])
+        except Exception:
+            pass
+
+        try:
+            candidatos.append(Path.cwd().resolve())
+        except Exception:
+            pass
+
+        vistos = set()
+
+        for candidato in candidatos:
+
+            try:
+                candidato = candidato.resolve()
+            except Exception:
+                continue
+
+            if candidato in vistos:
+                continue
+
+            vistos.add(candidato)
+
+            script = candidato / "Ferramentas" / "gerar_sge_consulta.py"
+
+            if script.exists():
+                return candidato, script
+
+        return None, None
+
+    def obter_ultima_geracao_consulta(self):
+
+        base_dir, _ = self.localizar_base_sge()
+
+        if base_dir is None:
+            return "", ""
+
+        arquivo_config = base_dir / "configuracao_consulta.json"
+
+        if not arquivo_config.exists():
+            return "", ""
+
+        try:
+            with open(
+                arquivo_config,
+                "r",
+                encoding="utf-8"
+            ) as arquivo:
+                config = json.load(arquivo)
+
+            data = str(config.get("ultima_geracao", "") or "")
+            versao = int(config.get("versao", 1))
+
+            if versao < 1:
+                versao = 1
+
+            return data, versao
+
+        except Exception:
+            return "", ""
+
+    def gerar_sge_consulta(self):
+
+        if getattr(self, "geracao_consulta_em_andamento", False):
+            return
+
+        confirmado = messagebox.askyesno(
+            "Gerar SGE Consulta",
+            "Será gerada uma nova versão do SGE Consulta.\n\n"
+            "O processo irá compilar o executável e atualizar a pasta "
+            "'Executavel SGE Consulta' com o banco e as fotos atuais.\n\n"
+            "Deseja continuar?"
+        )
+
+        if not confirmado:
+            return
+
+        base_dir, script = self.localizar_base_sge()
+
+        if base_dir is None or script is None:
+            messagebox.showerror(
+                "Gerar SGE Consulta",
+                "Não foi possível localizar o arquivo "
+                "Ferramentas\\gerar_sge_consulta.py.\n\n"
+                "O SGE precisa estar dentro da estrutura original "
+                "do projeto para gerar o executável."
+            )
+            return
+
+        interpretador = None
+
+        if not getattr(sys, "frozen", False):
+            interpretador = sys.executable
+        else:
+            interpretador = shutil.which("py") or shutil.which("python")
+
+        if not interpretador:
+            messagebox.showerror(
+                "Gerar SGE Consulta",
+                "Não foi encontrado o Python (py/python) no sistema.\n\n"
+                "O SGE Consulta não pode ser gerado a partir deste computador."
+            )
+            return
+
+        self.geracao_consulta_em_andamento = True
+
+        if hasattr(self, "btn_gerar_consulta"):
+            self.btn_gerar_consulta.configure(state="disabled")
+
+        janela = tk.Toplevel(self)
+        janela.title("Gerar SGE Consulta")
+        janela.resizable(False, False)
+        janela.transient(self)
+        janela.grab_set()
+
+        tk.Label(
+            janela,
+            text="Gerando SGE Consulta...",
+            font=("Segoe UI", 13, "bold")
+        ).pack(padx=35, pady=(25, 8))
+
+        tk.Label(
+            janela,
+            text=(
+                "A compilação pode levar alguns minutos.\n"
+                "Aguarde a conclusão."
+            ),
+            font=("Segoe UI", 10),
+            justify="center"
+        ).pack(padx=35, pady=(0, 25))
+
+        self.janela_geracao_consulta = janela
+
+        thread = threading.Thread(
+            target=self._executar_gerador_consulta,
+            args=(base_dir, script, interpretador),
+            daemon=True
+        )
+
+        thread.start()
+
+    def _executar_gerador_consulta(
+        self,
+        base_dir,
+        script,
+        interpretador
+    ):
+
+        comando = [
+            interpretador,
+            str(script)
+        ]
+
+        try:
+
+            kwargs = {
+                "cwd": str(base_dir),
+                "capture_output": True,
+                "text": True,
+                "encoding": "utf-8",
+                "errors": "replace"
+            }
+
+            if sys.platform.startswith("win"):
+                kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+
+            resultado = subprocess.run(
+                comando,
+                **kwargs
+            )
+
+            saida = (
+                (resultado.stdout or "") + "\n" +
+                (resultado.stderr or "")
+            ).strip()
+
+            sucesso = resultado.returncode == 0
+
+        except Exception as erro:
+
+            sucesso = False
+            saida = str(erro)
+
+        self.after(
+            0,
+            lambda: self._finalizar_geracao_consulta(
+                sucesso,
+                saida
+            )
+        )
+
+    def _finalizar_geracao_consulta(
+        self,
+        sucesso,
+        saida
+    ):
+
+        self.geracao_consulta_em_andamento = False
+
+        janela = getattr(
+            self,
+            "janela_geracao_consulta",
+            None
+        )
+
+        if janela is not None and janela.winfo_exists():
+            janela.grab_release()
+            janela.destroy()
+
+        if hasattr(self, "btn_gerar_consulta"):
+            self.btn_gerar_consulta.configure(state="normal")
+
+        if sucesso:
+
+            data, versao = self.obter_ultima_geracao_consulta()
+
+            if versao:
+                mensagem = (
+                    "SGE Consulta gerado com sucesso.\n\n"
+                    f"Versão gerada: v{versao}\n"
+                    f"Data: {data}\n\n"
+                    "A pasta 'Executavel SGE Consulta' foi atualizada."
+                )
+            else:
+                mensagem = (
+                    "SGE Consulta gerado com sucesso.\n\n"
+                    "A pasta 'Executavel SGE Consulta' foi atualizada."
+                )
+
+            messagebox.showinfo(
+                "Gerar SGE Consulta",
+                mensagem
+            )
+
+            self.dashboard()
+
+        else:
+
+            mensagem = (
+                "Não foi possível gerar o SGE Consulta.\n\n"
+                "O número da versão não foi alterado.\n\n"
+                "Detalhes do erro:\n"
+                f"{saida[-6000:]}"
+            )
+
+            messagebox.showerror(
+                "Gerar SGE Consulta",
+                mensagem
+            )
+
+    # ======================================================
 
     # ======================================================
     # RODAPÉ DO DASHBOARD
@@ -1208,6 +1540,8 @@ class SGE(tk.Tk):
             self.area,
             app=self
         )
+
+    # ======================================================
 
     # ======================================================
 
