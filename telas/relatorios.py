@@ -10,17 +10,18 @@ from openpyxl.styles import PatternFill
 from telas.cadastro_expositor import CadastroExpositor
 from utils.normalizacao import normalizar_nome
 
+# =========================================================
+# MODO CONSULTA
+# =========================================================
 
-# SGE Consulta: somente leitura para ações que alteram a base.
 MODO_CONSULTA = False
-
-
-
 
 
 def configurar_modo_consulta(consulta=True):
     """Ativa/desativa o modo Consulta dos Relatórios e da ficha."""
+
     global MODO_CONSULTA
+
     MODO_CONSULTA = bool(consulta)
 
     # A ficha do expositor é aberta a partir dos Relatórios.
@@ -30,6 +31,7 @@ def configurar_modo_consulta(consulta=True):
         configurar_ficha(consulta)
     except ImportError:
         pass
+
 
 class RelatoriosFrame(ttk.Frame):
 
@@ -66,18 +68,11 @@ class RelatoriosFrame(ttk.Frame):
 
     def limpar_pesquisa_ao_fechar_ficha(self, event=None):
 
-        # Retorna ao Relatório Geral completo
         self.pesquisa.set("")
-        self.tipo_relatorio.set("Geral")
-        self.filtro.set("TODOS")
-
-        # Recarrega a tela pelo fluxo normal do relatório
-        self.carregar()
 
         if self.txt_pesquisa.winfo_exists():
             self.txt_pesquisa.focus_set()
-            
-        self.carregar_geral()
+
     # =========================================================
     # Interface
     # =========================================================
@@ -110,6 +105,7 @@ class RelatoriosFrame(ttk.Frame):
                 "Múltiplos Veículos",
                 "Inscrições Comando Bravo",
                 "Associados CBHC sem Inscrição",
+                "Expositor",
                 "Veículos Aprovados por Décadas",
                 "Expositores Aprovados"
             ),
@@ -128,21 +124,7 @@ class RelatoriosFrame(ttk.Frame):
         self.frame_pesquisa = ttk.Frame(barra)
         self.frame_pesquisa.pack(side="left")
 
-        self.lbl_pesquisa = ttk.Label(
-            self.frame_pesquisa,
-            text="Pesquisar"
-        )
-
-        self.lbl_pesquisa.pack(side="left")
-
-        self.txt_pesquisa = ttk.Entry(
-            self.frame_pesquisa,
-            textvariable=self.pesquisa,
-            width=35
-        )
-
-        self.txt_pesquisa.pack(side="left", padx=(5, 20))
-
+        # Encontrados
         self.lbl_encontrados = ttk.Label(
             self.frame_pesquisa,
             text="Encontrados: 0",
@@ -150,7 +132,42 @@ class RelatoriosFrame(ttk.Frame):
         )
 
         self.lbl_encontrados.pack(
+            side="left",
+            padx=(0, 20)
+        )
+
+        # Pesquisar
+        self.lbl_pesquisa = ttk.Label(
+            self.frame_pesquisa,
+            text="Pesquisar"
+        )
+
+        self.lbl_pesquisa.pack(
             side="left"
+        )
+
+        # Campo de pesquisa
+        self.txt_pesquisa = ttk.Entry(
+            self.frame_pesquisa,
+            textvariable=self.pesquisa,
+            width=35
+        )
+
+        self.txt_pesquisa.pack(
+            side="left",
+            padx=(5, 5)
+        )
+
+        # Botão Limpar
+        self.btn_limpar_pesquisa = ttk.Button(
+            self.frame_pesquisa,
+            text="Limpar",
+            command=self.limpar_pesquisa
+        )
+
+        self.btn_limpar_pesquisa.pack(
+            side="left",
+            padx=(0, 20)
         )
 
         self.txt_pesquisa.bind(
@@ -187,6 +204,7 @@ class RelatoriosFrame(ttk.Frame):
                 "APROVADO",
                 "REPROVADO",
                 "CREDENCIADO",
+                "DUPLICADO",
                 "CBHC",
                 "VISITANTES",
             ),
@@ -420,7 +438,8 @@ class RelatoriosFrame(ttk.Frame):
             "Múltiplos Veículos",
             "Inscrições Comando Bravo",
             "Veículos Aprovados por Décadas",
-            "Expositor"
+            "Expositor",
+            "Expositores Aprovados"
         ):
 
             self.lbl_pesquisa.pack(
@@ -456,6 +475,7 @@ class RelatoriosFrame(ttk.Frame):
             "Veículos Aprovados por Décadas",
             "Inscrições Comando Bravo",
             "Associados CBHC sem Inscrição",
+            "Expositor",
             "Expositores Aprovados",
         ):
 
@@ -475,6 +495,7 @@ class RelatoriosFrame(ttk.Frame):
             "Inscrições Comando Bravo",
             "Veículos Aprovados por Décadas",
             "Expositor",
+            "Expositores Aprovados",
         ):
 
             self.frame_pesquisa.pack(side="left")
@@ -564,6 +585,35 @@ class RelatoriosFrame(ttk.Frame):
                     }
                 )
 
+            elif tipo == "Expositor":
+
+                self.configurar_tabela(
+                    (
+                        "Nome",
+                        "Apelido",
+                        "Cidade",
+                        "Clube",
+                        "Fabricante",
+                        "Modelo",
+                        "Ano",
+                        "Placa",
+                        "Status",
+                        "Credenciado",
+                    ),
+                    {
+                        "Nome": 220,
+                        "Apelido": 110,
+                        "Cidade": 100,
+                        "Clube": 180,
+                        "Fabricante": 100,
+                        "Modelo": 130,
+                        "Ano": 45,
+                        "Placa": 65,
+                        "Status": 75,
+                        "Credenciado": 80,
+                    }
+                )
+
             elif tipo == "Associados CBHC sem Inscrição":
 
                 self.configurar_tabela(
@@ -617,6 +667,9 @@ class RelatoriosFrame(ttk.Frame):
         elif tipo == "Associados CBHC sem Inscrição":
             self.carregar_sem_inscricao_cbhc()
 
+        elif tipo == "Expositor":
+            self.abrir_pesquisa_expositor()
+
         elif tipo == "Veículos Aprovados por Décadas":
             self.carregar_veiculos_decadas()
 
@@ -649,9 +702,16 @@ class RelatoriosFrame(ttk.Frame):
         con = self.conectar()
         cur = con.cursor()
 
+        texto = self.pesquisa.get().strip()
+
+        # ---------------------------------------------------------
+        # Carrega os expositores aprovados
+        # ---------------------------------------------------------
+
         cur.execute("""
             SELECT
                 MAX(nome_normalizado) AS nome,
+                MAX(nome) AS nome_original,
                 MAX(telefone) AS telefone,
                 MAX(email_normalizado) AS email,
                 MAX(cidade) AS cidade,
@@ -663,11 +723,69 @@ class RelatoriosFrame(ttk.Frame):
                 AND telefone_normalizado IS NOT NULL
                 AND telefone_normalizado <> ''
             GROUP BY telefone_normalizado
+            ORDER BY nome_normalizado
         """)
 
-        registros = cur.fetchall()
+        registros_brutos = cur.fetchall()
 
         con.close()
+
+        # ---------------------------------------------------------
+        # Pesquisa
+        # ---------------------------------------------------------
+
+        registros = []
+
+        if texto:
+
+            texto_normalizado = normalizar_nome(texto).lower()
+
+            for registro in registros_brutos:
+
+                nome = registro[0] or ""
+                nome_original = registro[1] or ""
+                telefone = registro[2] or ""
+                email = registro[3] or ""
+                cidade = registro[4] or ""
+                estado = registro[5] or ""
+
+                campos = (
+                    normalizar_nome(nome).lower(),
+                    normalizar_nome(nome_original).lower(),
+                    telefone.lower(),
+                    email.lower(),
+                    normalizar_nome(cidade).lower(),
+                    normalizar_nome(estado).lower(),
+                )
+
+                if any(
+                    texto_normalizado in campo
+                    for campo in campos
+                ):
+                    registros.append(
+                        (
+                            nome,
+                            telefone,
+                            email,
+                            cidade,
+                            estado,
+                            registro[6],
+                        )
+                    )
+
+        else:
+
+            registros = [
+                (
+                    registro[0] or "",
+                    registro[2] or "",
+                    registro[3] or "",
+                    registro[4] or "",
+                    registro[5] or "",
+                    registro[6],
+                )
+                for registro in registros_brutos
+            ]
 
         # =====================================================
         # Estados
@@ -906,10 +1024,6 @@ class RelatoriosFrame(ttk.Frame):
 
     def carregar_geral(self):
 
-        # Limpa as linhas atuais antes de reconstruir o relatório
-        for item in self.tabela.get_children():
-            self.tabela.delete(item)
-
         con = self.conectar()
         cur = con.cursor()
 
@@ -1083,15 +1197,9 @@ class RelatoriosFrame(ttk.Frame):
         if not telefone:
             return
 
-        ficha = CadastroExpositor(
+        CadastroExpositor(
             self,
             telefone
-        )
-
-        ficha.bind(
-            "<Destroy>",
-            self.limpar_pesquisa_ao_fechar_ficha,
-            add="+"
         )
 
     # =========================================================
@@ -1704,6 +1812,96 @@ class RelatoriosFrame(ttk.Frame):
 
         con.close()
 
+    def abrir_pesquisa_expositor(self):
+
+        janela = tk.Toplevel(self)
+
+        janela.title("Ficha do Expositor")
+        janela.geometry("520x190")
+
+        janela.transient(self)
+        janela.grab_set()
+
+        ttk.Label(
+            janela,
+            text="Pesquisar expositor:",
+            font=("Segoe UI", 10, "bold")
+        ).pack(
+            anchor="w",
+            padx=20,
+            pady=(20, 6)
+        )
+
+        entrada = ttk.Entry(
+            janela,
+            width=55
+        )
+
+        entrada.pack(
+            fill="x",
+            padx=20
+        )
+
+        ttk.Label(
+            janela,
+            text="Nome, apelido, telefone, e-mail ou placa",
+            foreground="#666666"
+        ).pack(
+            anchor="w",
+            padx=20,
+            pady=(4, 12)
+        )
+
+        frame_botoes = ttk.Frame(janela)
+        frame_botoes.pack(
+            fill="x",
+            padx=20
+        )
+
+        def pesquisar():
+
+            texto = entrada.get().strip()
+
+            if not texto:
+                messagebox.showwarning(
+                    "Ficha do Expositor",
+                    "Digite um termo para pesquisar.",
+                    parent=janela
+                )
+                entrada.focus_set()
+                return
+
+            # Coloca o texto na pesquisa principal
+            self.pesquisa.set(texto)
+
+            janela.destroy()
+
+            self.carregar_expositor()
+
+        ttk.Button(
+            frame_botoes,
+            text="Pesquisar",
+            command=pesquisar
+        ).pack(
+            side="right"
+        )
+
+        ttk.Button(
+            frame_botoes,
+            text="Fechar",
+            command=janela.destroy
+        ).pack(
+            side="right",
+            padx=(0, 8)
+        )
+
+        entrada.bind(
+            "<Return>",
+            lambda event: pesquisar()
+        )
+
+        entrada.focus_set()
+
     def carregar_expositor(self):
 
         texto = self.pesquisa.get().strip()
@@ -2160,17 +2358,15 @@ class RelatoriosFrame(ttk.Frame):
             pady=10
         )
 
-        self.btn_marcar_duplicado = ttk.Button(
+        ttk.Button(
             frame_botoes,
             text="Marcar como DUPLICADO",
             command=lambda: self.marcar_duplicado_historico(
                 tabela,
                 placa
-            ),
-            state="disabled" if MODO_CONSULTA else "normal"
-        )
-
-        self.btn_marcar_duplicado.pack(
+            )
+        
+        ).pack(
             side="right"
         )
 
@@ -2337,6 +2533,9 @@ class RelatoriosFrame(ttk.Frame):
         cur.execute("SELECT COUNT(*) FROM expositores WHERE status='REPROVADO'")
         reprovados = cur.fetchone()[0]
 
+        cur.execute("SELECT COUNT(*) FROM expositores WHERE status='DUPLICADO'")
+        duplicados = cur.fetchone()[0]
+
         cur.execute("SELECT COUNT(*) FROM expositores WHERE credenciado=1")
         credenciados = cur.fetchone()[0]
 
@@ -2346,6 +2545,7 @@ class RelatoriosFrame(ttk.Frame):
                 f"Pendentes: {pendentes}    "
                 f"Aprovados: {aprovados}    "
                 f"Reprovados: {reprovados}    "
+                f"Duplicados: {duplicados}    "
                 f"Credenciados: {credenciados}"
             )
         )

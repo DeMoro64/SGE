@@ -13,12 +13,15 @@ from database import aplicar_lista_branca
 import tkinter as tk
 from tkinter import ttk
 
+from utils.normalizacao import normalizar_nome
+
 from database import (
     criar_banco,
     corrigir_observacoes_comissao,
 
     contar_pendentes,
     contar_reprovados,
+    contar_duplicados,
     contar_comunicacoes_pendentes,
     contar_comunicacoes_enviadas,
 
@@ -212,14 +215,17 @@ class SGE(tk.Tk):
         cards = tk.Frame(frame,bg="#F4F4F4")
         cards.pack(fill="x")
 
-        total = veiculos_inscritos()
+        total_validas = veiculos_inscritos()
+        duplicados = contar_duplicados()
+        total_inscricoes = total_validas + duplicados
+
         aprovados = veiculos_aprovados()
         cred = veiculos_credenciados()
 
         dados = [
 
-            ("Inscritos",
-            total,
+            ("Inscrições",
+            total_inscricoes,
             "100%",
             "#1565C0"),
 
@@ -230,13 +236,18 @@ class SGE(tk.Tk):
 
             ("Aprovados",
             aprovados,
-            f"{percentual_aprovados(total,aprovados)}%",
+            f"{percentual_aprovados(total_validas,aprovados)}%",
             "#2E7D32"),
 
             ("Reprovados",
             contar_reprovados(),
             "",
             "#C62828"),
+
+            ("Duplicados",
+            duplicados,
+            "",
+            "#757575"),
 
             ("Credenciados",
             cred,
@@ -304,7 +315,7 @@ class SGE(tk.Tk):
 
         self.card_resumo(
             cards,
-            "Inscritos",
+            "Inscrições válidas",
             veiculos_inscritos(),
             [
                 ("CBHC", veiculos_cbhc()),
@@ -356,7 +367,7 @@ class SGE(tk.Tk):
 
         self.card_resumo(
             cards,
-            "Inscritos",
+            "Inscrições válidas",
             expositores_inscritos(),
             [
                 ("CBHC", expositores_cbhc()),
@@ -1126,6 +1137,38 @@ class SGE(tk.Tk):
         )
         
         # ======================================================
+        # Pesquisa
+        # ======================================================
+
+        frame_pesquisa = tk.Frame(
+            frame,
+            bg="#F4F4F4"
+        )
+        frame_pesquisa.pack(
+            fill="x",
+            pady=(0, 8)
+        )
+
+        tk.Label(
+            frame_pesquisa,
+            text="Pesquisar:",
+            bg="#F4F4F4",
+            font=("Segoe UI", 10, "bold")
+        ).pack(side="left")
+
+        var_pesquisa = tk.StringVar()
+
+        entrada_pesquisa = ttk.Entry(
+            frame_pesquisa,
+            textvariable=var_pesquisa,
+            width=45
+        )
+        entrada_pesquisa.pack(
+            side="left",
+            padx=(8, 8)
+        )
+
+        # ======================================================
         # Lista de comunicações
         # ======================================================
 
@@ -1293,138 +1336,181 @@ class SGE(tk.Tk):
         # Dados
         # ======================================================
 
-        for r in listar_comunicacoes():
+        registros = list(listar_comunicacoes())
 
-            placa = r["placa_normalizada"] or ""
-            nome = r["nome"] or ""
-            fabricante = r["fabricante"] or ""
-            modelo = r["modelo"] or ""
-            ano = r["ano"] or ""
+        def preencher_tabela():
+            texto_original = var_pesquisa.get().strip()
+            texto = normalizar_nome(texto_original).lower()
 
-            status = r["status"] or ""
-            status_comunicacao = r["status_comunicacao"] or ""
+            # Remove as linhas atualmente exibidas.
+            for item in tv.get_children():
+                tv.delete(item)
 
-            # --------------------------------------------------
-            # Resultado
-            # --------------------------------------------------
+            # Remove os labels "Reenviar" atualmente exibidos.
+            for _, label in labels_reenviar:
+                label.destroy()
 
-            resultado = (
-                "A"
-                if status == "APROVADO"
-                else "R"
-                if status == "REPROVADO"
-                else ""
-            )
+            labels_reenviar.clear()
 
-            # --------------------------------------------------
-            # Data/Hora
-            # --------------------------------------------------
+            for r in registros:
 
-            data_hora = r["data_envio"] or ""
+                placa = r["placa_normalizada"] or ""
+                nome = r["nome"] or ""
+                fabricante = r["fabricante"] or ""
+                modelo = r["modelo"] or ""
+                ano = r["ano"] or ""
 
-            if data_hora:
+                status = r["status"] or ""
+                status_comunicacao = r["status_comunicacao"] or ""
 
-                try:
+                # --------------------------------------------------
+                # Pesquisa
+                # --------------------------------------------------
 
-                    data_hora = datetime.strptime(
+                campos_pesquisa = (
+                    placa,
+                    normalizar_nome(nome).lower(),
+                    normalizar_nome(fabricante).lower(),
+                    normalizar_nome(modelo).lower(),
+                    str(ano)
+                )
+                
+                if texto and not any(
+                    texto in str(campo).lower()
+                    for campo in campos_pesquisa
+                    if campo
+                ):
+                    continue
+
+                # --------------------------------------------------
+                # Resultado
+                # --------------------------------------------------
+
+                resultado = (
+                    "A"
+                    if r["tipo"] == "APROVAÇÃO"
+                    else "R"
+                    if r["tipo"] == "REPROVAÇÃO"
+                    else ""
+                )
+
+                # --------------------------------------------------
+                # Data/Hora
+                # --------------------------------------------------
+
+                data_hora = r["data_envio"] or ""
+
+                if data_hora:
+
+                    try:
+
+                        data_hora = datetime.strptime(
+                            data_hora,
+                            "%Y-%m-%d %H:%M:%S"
+                        ).strftime(
+                            "%d/%m/%Y %H:%M"
+                        )
+
+                    except ValueError:
+                        pass
+
+                # --------------------------------------------------
+                # Identificação do histórico
+                # --------------------------------------------------
+
+                historico_id = r["historico_id"]
+
+                # --------------------------------------------------
+                # Status exibido
+                # --------------------------------------------------
+
+                if status_comunicacao == "PENDENTE":
+                    status_exibido = "PENDENTE"
+                else:
+                    status_exibido = "ENVIADO"
+
+                # --------------------------------------------------
+                # Dados exibidos na linha
+                # --------------------------------------------------
+
+                if historico_id and r["is_reenvio"]:
+
+                    valores = (
+                        "-",
+                        "-",
+                        resultado,
+                        "-",
+                        "-",
+                        "-",
                         data_hora,
-                        "%Y-%m-%d %H:%M:%S"
-                    ).strftime(
-                        "%d/%m/%Y %H:%M"
+                        status_exibido,
+                        "-"
+                    )
+                    
+                else:
+
+                    valores = (
+                        placa,
+                        nome,
+                        resultado,
+                        fabricante,
+                        modelo,
+                        ano,
+                        data_hora,
+                        status_exibido,
+                        ""
                     )
 
-                except ValueError:
-                    pass
+                # --------------------------------------------------
+                # Insere a linha
+                # --------------------------------------------------
 
-            # --------------------------------------------------
-            # Identificação do histórico
-            # --------------------------------------------------
-
-            historico_id = r["historico_id"]
-
-            # --------------------------------------------------
-            # Status exibido
-            # --------------------------------------------------
-
-            if status_comunicacao == "PENDENTE":
-                status_exibido = "PENDENTE"
-            else:
-                status_exibido = "ENVIADO"
-
-            # --------------------------------------------------
-            # Dados exibidos na linha
-            # --------------------------------------------------
-
-            if historico_id and r["is_reenvio"]:
-
-                valores = (
+                item_id = tv.insert(
                     "",
-                    "",
-                    "",
-                    "",
-                    "",
-                    "",
-                    data_hora,
-                    status_exibido,
-                    ""
+                    "end",
+                    values=valores
                 )
 
-            else:
+                # --------------------------------------------------
+                # Reenviar somente na comunicação principal
+                # --------------------------------------------------
 
-                valores = (
-                    placa,
-                    nome,
-                    resultado,
-                    fabricante,
-                    modelo,
-                    ano,
-                    data_hora,
-                    status_exibido,
-                    ""
-                )
+                if historico_id and not r["is_reenvio"]:
 
-            # --------------------------------------------------
-            # Insere a linha
-            # --------------------------------------------------
+                    label = tk.Label(
+                        tv,
+                        text="Reenviar",
+                        font=fonte_reenviar,
+                        fg="#0066CC",
+                        bg="white",
+                        cursor="hand2"
+                    )
 
-            item_id = tv.insert(
-                "",
-                "end",
-                values=valores
-            )
+                    label.bind(
+                        "<Button-1>",
+                        lambda event,
+                            id_expositor=r["id_expositor"]:
+                            reenviar_comunicacao(id_expositor)
+                    )
 
-            # --------------------------------------------------
-            # Reenviar somente na comunicação principal
-            #
-            # Histórico:
-            #   primeira comunicação = linha-mãe
-            #   demais              = reenvios
-            #
-            # Pendente:
-            #   não possui Reenviar
-            # --------------------------------------------------
+                    labels_reenviar.append(
+                        (item_id, label)
+                    )
 
-            if historico_id and not r["is_reenvio"]:
+            reposicionar_reenvios()
 
-                label = tk.Label(
-                    tv,
-                    text="Reenviar",
-                    font=fonte_reenviar,
-                    fg="#0066CC",
-                    bg="white",
-                    cursor="hand2"
-                )
+        var_pesquisa.trace_add(
+            "write",
+            lambda *_: preencher_tabela()
+        )
 
-                label.bind(
-                    "<Button-1>",
-                    lambda event,
-                        id_expositor=r["id_expositor"]:
-                        reenviar_comunicacao(id_expositor)
-                )
+        ttk.Button(
+            frame_pesquisa,
+            text="Limpar",
+            command=lambda: var_pesquisa.set("")
+        ).pack(side="left")
 
-                labels_reenviar.append(
-                    (item_id, label)
-                )
+        preencher_tabela()
 
         # ======================================================
         # Mantém os "Reenviar" alinhados durante a rolagem

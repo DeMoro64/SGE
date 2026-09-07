@@ -19,6 +19,7 @@ from database import (
 
     contar_pendentes,
     contar_reprovados,
+    contar_duplicados,
     contar_comunicacoes_pendentes,
     contar_comunicacoes_enviadas,
 
@@ -227,14 +228,17 @@ class SGE(tk.Tk):
         cards = tk.Frame(frame,bg="#F4F4F4")
         cards.pack(fill="x")
 
-        total = veiculos_inscritos()
+        total_validas = veiculos_inscritos()
+        duplicados = contar_duplicados()
+        total_inscricoes = total_validas + duplicados
+
         aprovados = veiculos_aprovados()
         cred = veiculos_credenciados()
 
         dados = [
 
-            ("Inscritos",
-            total,
+            ("Inscrições",
+            total_inscricoes,
             "100%",
             "#1565C0"),
 
@@ -245,13 +249,18 @@ class SGE(tk.Tk):
 
             ("Aprovados",
             aprovados,
-            f"{percentual_aprovados(total,aprovados)}%",
+            f"{percentual_aprovados(total_validas,aprovados)}%",
             "#2E7D32"),
 
             ("Reprovados",
             contar_reprovados(),
             "",
             "#C62828"),
+
+            ("Duplicados",
+            duplicados,
+            "",
+            "#757575"),
 
             ("Credenciados",
             cred,
@@ -319,7 +328,7 @@ class SGE(tk.Tk):
 
         self.card_resumo(
             cards,
-            "Inscritos",
+            "Inscrições válidas",
             veiculos_inscritos(),
             [
                 ("CBHC", veiculos_cbhc()),
@@ -371,7 +380,7 @@ class SGE(tk.Tk):
 
         self.card_resumo(
             cards,
-            "Inscritos",
+            "Inscrições válidas",
             expositores_inscritos(),
             [
                 ("CBHC", expositores_cbhc()),
@@ -1056,15 +1065,15 @@ class SGE(tk.Tk):
             if historico_id and r["is_reenvio"]:
 
                 valores = (
-                    "",
-                    "",
-                    "",
-                    "",
-                    "",
-                    "",
+                    "-",
+                    "-",
+                    resultado,
+                    "-",
+                    "-",
+                    "-",
                     data_hora,
                     status_exibido,
-                    ""
+                    "-"
                 )
 
             else:

@@ -4,8 +4,6 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from PIL import Image, ImageTk
-
 from database import conectar as conectar_banco
 
 from utils.normalizacao import normalizar_nome
@@ -30,42 +28,19 @@ from telas.visualizador_fotos import VisualizadorFotos
 MODO_CONSULTA = False
 
 
+def configurar_modo_consulta(consulta=True):
+    """Ativa/desativa o modo Consulta desta tela."""
+    global MODO_CONSULTA
+    MODO_CONSULTA = bool(consulta)
+
 def pasta_fotos_consulta():
-    """Retorna a pasta de fotos local da distribuição SGE Consulta."""
+    """Retorna a pasta de fotos da distribuição SGE Consulta."""
     if getattr(sys, "frozen", False):
         base = Path(sys.executable).resolve().parent
     else:
         base = Path(__file__).resolve().parent.parent
 
     return base / "fotos"
-
-
-def criar_miniatura_consulta(caminho, tamanho=(320, 220)):
-    """Abre uma foto JPEG já preparada, sem download ou conversão."""
-    try:
-        caminho = Path(caminho)
-
-        if not caminho.exists():
-            return None
-
-        imagem = Image.open(caminho)
-        imagem.thumbnail(tamanho)
-
-        foto = ImageTk.PhotoImage(imagem)
-        foto._pil_image = imagem
-
-        return foto
-
-    except Exception as erro:
-        print(f"Erro ao criar miniatura da consulta: {erro}")
-        return None
-
-
-def configurar_modo_consulta(consulta=True):
-    """Ativa/desativa o modo Consulta desta tela."""
-    global MODO_CONSULTA
-    MODO_CONSULTA = bool(consulta)
-
 
 class ExpositoresFrame(ttk.Frame):
 
@@ -392,12 +367,13 @@ class ExpositoresFrame(ttk.Frame):
 
     # ------------------------------------------------------------------
 
-    def abrir_ficha(self, event=None):
+    def abrir_ficha(self, event=None, id_expositor=None):
 
-        selecionado = self.tree.focus()
+        if id_expositor is None:
+            id_expositor = self.tree.focus()
 
-        if not selecionado:
-            return
+            if not id_expositor:
+                return
 
         con = self.conectar()
         cur = con.cursor()
@@ -406,7 +382,7 @@ class ExpositoresFrame(ttk.Frame):
             SELECT *
             FROM expositores
             WHERE id=?
-        """, (selecionado,))
+        """, (id_expositor,))
 
         dados = cur.fetchone()
 
@@ -415,7 +391,10 @@ class ExpositoresFrame(ttk.Frame):
         if not dados:
             return
 
-        janela = tk.Toplevel(self)
+        janela = tk.Toplevel(
+            getattr(self, "_ficha_parent", self)
+        )
+
         janela.title("Ficha de Avaliação")
         janela.state("zoomed")
         janela.grab_set()
@@ -730,28 +709,15 @@ class ExpositoresFrame(ttk.Frame):
                 )
 
                 if self.modo_consulta:
-
-                    destino = (
-                        pasta_fotos_consulta()
-                        / nome_foto.name
-                    )
-
-                    miniatura = criar_miniatura_consulta(
-                        destino
-                    )
-
+                    destino = pasta_fotos_consulta() / nome_foto.name
                 else:
-
                     destino = nome_foto
-
                     baixar_imagem(
                         urls[indice],
                         destino
                     )
 
-                    miniatura = criar_miniatura(
-                        destino
-                    )
+                miniatura = criar_miniatura(destino)
 
                 if miniatura:
 
@@ -766,21 +732,31 @@ class ExpositoresFrame(ttk.Frame):
 
                     lbl.pack(expand=True)
 
+                    if self.modo_consulta:
+                        fotos_visualizador = [
+                            pasta_fotos_consulta() / nome_arquivo(
+                                dados[0],
+                                i + 1
+                            ).name
+                            for i in range(len(urls))
+                        ]
+                    else:
+                        fotos_visualizador = [
+                            nome_arquivo(
+                                dados[0],
+                                i + 1
+                            )
+                            for i in range(len(urls))
+                        ]
+
                     lbl.bind(
                         "<Button-1>",
                         lambda e, indice=indice: VisualizadorFotos(
                             janela,
-                            [
-                        (
-                            pasta_fotos_consulta() / nome_arquivo(dados[0], i + 1).name
-                            if self.modo_consulta
-                            else nome_arquivo(dados[0], i + 1)
-                        )
-                        for i in range(len(urls))
-                    ],
+                            fotos_visualizador,
                             indice
-                        )
                     )
+                )
 
                 else:
 
@@ -1054,6 +1030,15 @@ class ExpositoresFrame(ttk.Frame):
         con = self.conectar()
         cur = con.cursor()
 
+        # Obtém o status atual antes da alteração
+        cur.execute(
+            "SELECT status FROM expositores WHERE id=?",
+            (id_expositor,)
+        )
+
+        resultado_status = cur.fetchone()
+        status_anterior = resultado_status[0] if resultado_status else None
+
         # Obtém a placa do veículo para confirmação
         cur.execute(
             "SELECT placa FROM expositores WHERE id=?",
@@ -1096,17 +1081,36 @@ class ExpositoresFrame(ttk.Frame):
             con.close()
             return
 
-        cur.execute("""
-            UPDATE expositores
-            SET
-                status=?,
-                observacoes_comissao=?
-            WHERE id=?
-        """, (
-            status,
-            txt_comissao.get("1.0", "end-1c"),
-            id_expositor
-        ))
+        if (
+            status_anterior in ("APROVADO", "REPROVADO")
+            and status in ("APROVADO", "REPROVADO")
+            and status_anterior != status
+        ):
+            cur.execute("""
+                UPDATE expositores
+                SET
+                    status=?,
+                    status_comunicacao='PENDENTE',
+                    observacoes_comissao=?
+                WHERE id=?
+            """, (
+                status,
+                txt_comissao.get("1.0", "end-1c"),
+                id_expositor
+            ))
+
+        else:
+            cur.execute("""
+                UPDATE expositores
+                SET
+                    status=?,
+                    observacoes_comissao=?
+                WHERE id=?
+            """, (
+                status,
+                txt_comissao.get("1.0", "end-1c"),
+                id_expositor
+            ))
 
         con.commit()
         con.close()
@@ -1159,3 +1163,48 @@ class ExpositoresFrame(ttk.Frame):
                 "SGE",
                 "Função em desenvolvimento."
             )
+
+# ==============================================================
+# ABERTURA DA FICHA DE AVALIAÇÃO A PARTIR DE OUTRAS TELAS
+# ==============================================================
+
+def abrir_ficha_avaliacao(parent, id_expositor, contexto):
+
+    ficha = ExpositoresFrame.__new__(ExpositoresFrame)
+
+    ficha.app = getattr(
+        contexto,
+        "app",
+        None
+    )
+
+    ficha.modo_consulta = getattr(getattr(contexto, "app", None), "MODO_EXECUCAO", "OFICIAL") == "CONSULTA" or getattr(contexto, "modo_consulta", False)
+
+    ficha._miniaturas = []
+
+    ficha._ficha_parent = parent
+
+    ficha.conectar = ExpositoresFrame.conectar.__get__(
+        ficha,
+        ExpositoresFrame
+    )
+
+    ficha.salvar_observacoes = ExpositoresFrame.salvar_observacoes.__get__(
+        ficha,
+        ExpositoresFrame
+    )
+
+    ficha.alterar_status = ExpositoresFrame.alterar_status.__get__(
+        ficha,
+        ExpositoresFrame
+    )
+
+    ficha.carregar_lista = ExpositoresFrame.carregar_lista.__get__(
+        ficha,
+        ExpositoresFrame
+    )
+
+    ExpositoresFrame.abrir_ficha(
+        ficha,
+        id_expositor=id_expositor
+    )

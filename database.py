@@ -5,16 +5,13 @@ import sys
 
 if getattr(sys, "frozen", False):
 
-    # Executável:
-    # SGE\dist\SGE\sge.exe
-    #
-    # Precisamos voltar:
-    # SGE\sge.exe      -> parent
-    # SGE\dist         -> parents[1]
-    # SGE              -> parents[2]
+    EXECUTAVEL = Path(sys.executable).resolve()
 
-    BASE_DIR = Path(sys.executable).resolve().parents[2]
-
+    if EXECUTAVEL.name.lower() == "sge_consulta.exe":
+        BASE_DIR = EXECUTAVEL.parent
+    else:
+        BASE_DIR = EXECUTAVEL.parents[2]
+  
 else:
 
     # Código-fonte:
@@ -503,6 +500,11 @@ def expositores_visitantes():
             eh_cbhc=0
             AND status<>'DUPLICADO'
         """
+    )[0]
+
+def contar_duplicados():
+    return executar_um(
+        "SELECT COUNT(*) FROM expositores WHERE status='DUPLICADO'"
     )[0]
 
 def expositores_aprovados():

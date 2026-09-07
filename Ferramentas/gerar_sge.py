@@ -2,6 +2,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import time
 
 
 # ============================================================
@@ -11,6 +12,7 @@ import sys
 BASE_DIR = Path(__file__).resolve().parent.parent
 SPEC = BASE_DIR / "SGE.spec"
 PASTA_DIST = BASE_DIR / "dist" / "SGE"
+PASTA_BUILD = BASE_DIR / "build" / "SGE"
 
 
 # ============================================================
@@ -18,16 +20,173 @@ PASTA_DIST = BASE_DIR / "dist" / "SGE"
 # ============================================================
 
 def limpar_saida_anterior():
-    """
-    Remove somente a distribuição anterior do SGE.
 
-    A pasta dist\SGE é o resultado final da compilação.
-    O PyInstaller recria essa pasta a partir do SGE.spec.
-    """
-    if PASTA_DIST.exists():
-        print(f"Removendo distribuição anterior: {PASTA_DIST}")
-        shutil.rmtree(PASTA_DIST)
+    if not PASTA_DIST.exists():
+        return
 
+    print(
+        f"Removendo distribuição anterior: "
+        f"{PASTA_DIST}"
+    )
+
+    # --------------------------------------------------------
+    # Remove atributo Read-only
+    # --------------------------------------------------------
+    try:
+
+        subprocess.run(
+            [
+                "attrib",
+                "-R",
+                str(PASTA_DIST),
+                "/S",
+                "/D"
+            ],
+            cwd=BASE_DIR,
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            shell=False
+        )
+
+    except Exception:
+        pass
+
+    # --------------------------------------------------------
+    # Primeira tentativa: shutil
+    # --------------------------------------------------------
+    try:
+
+        shutil.rmtree(
+            PASTA_DIST
+        )
+
+        print(
+            "Distribuição anterior removida."
+        )
+
+        return
+
+    except Exception:
+        pass
+
+    # --------------------------------------------------------
+    # Segunda tentativa: CMD
+    # --------------------------------------------------------
+    resultado = subprocess.run(
+        [
+            "cmd",
+            "/c",
+            "rmdir",
+            "/s",
+            "/q",
+            str(PASTA_DIST)
+        ],
+        cwd=BASE_DIR,
+        check=False,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        shell=False
+    )
+
+    if resultado.returncode == 0 and not PASTA_DIST.exists():
+
+        print(
+            "Distribuição anterior removida."
+        )
+
+        return
+
+    # --------------------------------------------------------
+    # Não foi possível remover
+    # --------------------------------------------------------
+    raise PermissionError(
+        "Não foi possível remover a distribuição "
+        "anterior do SGE.\n\n"
+        "Algum arquivo ou pasta em dist\\SGE "
+        "ainda está sendo usado pelo Windows.\n\n"
+        "Feche qualquer SGE.exe que esteja aberto "
+        "e tente novamente."
+    )
+
+# ============================================================
+# LIMPEZA DO BUILD ANTERIOR
+# ============================================================
+
+def limpar_build_anterior():
+
+    if not PASTA_BUILD.exists():
+        return
+
+    print(
+        f"Removendo build anterior: "
+        f"{PASTA_BUILD}"
+    )
+
+    try:
+        subprocess.run(
+            [
+                "attrib",
+                "-R",
+                str(PASTA_BUILD),
+                "/S",
+                "/D"
+            ],
+            cwd=BASE_DIR,
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            shell=False
+        )
+    except Exception:
+        pass
+
+    try:
+        shutil.rmtree(
+            PASTA_BUILD
+        )
+
+        print(
+            "Build anterior removido."
+        )
+
+        return
+
+    except Exception:
+        pass
+
+    resultado = subprocess.run(
+        [
+            "cmd",
+            "/c",
+            "rmdir",
+            "/s",
+            "/q",
+            str(PASTA_BUILD)
+        ],
+        cwd=BASE_DIR,
+        check=False,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        shell=False
+    )
+
+    if resultado.returncode == 0 and not PASTA_BUILD.exists():
+
+        print(
+            "Build anterior removido."
+        )
+
+        return
+
+    raise PermissionError(
+        "Não foi possível remover o build "
+        "anterior do SGE.\n\n"
+        "Algum arquivo ou pasta em build\\SGE "
+        "ainda está sendo usado pelo Windows.\n\n"
+        "Feche qualquer SGE.exe que esteja aberto "
+        "e tente novamente."
+    )
 
 # ============================================================
 # COMPILAÇÃO
@@ -94,6 +253,7 @@ def main():
 
     try:
 
+        limpar_build_anterior()
         limpar_saida_anterior()
 
         executavel = compilar()

@@ -10,6 +10,8 @@ from database import (
     conectar as conectar_banco
 )
 
+from telas.expositores import ExpositoresFrame
+
 # =====================================================
 # MODO DE EXECUÇÃO
 # =====================================================
@@ -377,6 +379,11 @@ class CadastroExpositor(tk.Toplevel):
             foreground="#000000"
         )
 
+        self.tree.bind(
+            "<Double-1>",
+            self.abrir_veiculo
+        )
+
         botoes = ttk.Frame(self)
 
         botoes.pack(
@@ -421,6 +428,26 @@ class CadastroExpositor(tk.Toplevel):
         ).pack(
             side="right",
             padx=10
+        )
+
+    def abrir_veiculo(self, event=None):
+
+        selecionado = self.tree.focus()
+
+        if not selecionado:
+            return
+
+        id_veiculo = selecionado
+
+        if not id_veiculo:
+            return
+
+        from telas.expositores import abrir_ficha_avaliacao
+
+        abrir_ficha_avaliacao(
+            self,
+            id_veiculo,
+            self
         )
 
     def exportar_excel(self):
@@ -872,9 +899,10 @@ class CadastroExpositor(tk.Toplevel):
 
             tag = status.lower()
 
-            item_id = self.tree.insert(
+            self.tree.insert(
                 "",
                 "end",
+                iid=str(veiculo["id"]),
                 values=(
                     veiculo["ano"] or "",
                     veiculo["fabricante"] or "",
@@ -884,11 +912,6 @@ class CadastroExpositor(tk.Toplevel):
                     veiculo["data_comunicacao"] or "",
                 ),
                 tags=(tag,)
-            )
-
-            self.tree.item(
-                item_id,
-                tags=(tag, f"id_{veiculo['id']}")
             )
 
 if __name__ == "__main__":
